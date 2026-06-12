@@ -1,0 +1,27 @@
+{
+  "name": "HSC StudyOS",
+  "short_name": "StudyOS",
+  "description": "Premium HSC Study Tracker - Pomodoro, Syllabus, Countdown & More",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050510",
+  "theme_color": "#00f5ff",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "lang": "en",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/Alaminsproject/HSC-StudyOS/main/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/Alaminsproject/HSC-StudyOS/main/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
