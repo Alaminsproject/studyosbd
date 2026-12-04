@@ -1,36 +1,45 @@
-
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plus, CheckCircle2, Trash2, Zap, Trophy, Flame } from 'lucide-react';
+import { Plus, CheckCircle2, Trash2, Trophy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { UserState, Task } from '@/types';
+import { getLocalDateKey } from '@/lib/gamification';
 import { GlassCard, NeonBadge } from './ui/GlassComponents';
+import { useLanguage } from '@/i18n/LanguageContext';
 
 interface QuestSystemProps {
   user: UserState;
-  setUser: any;
-  addXp: (amount: number, reason: string) => void;
-  notify: any;
+  setUser: React.Dispatch<React.SetStateAction<UserState>>;
+  addXp: (amount: number, reason: string, countsForStreak?: boolean) => void;
+  notify: (message: string, type?: 'xp' | 'info' | 'success') => void;
   setIsKeyboardVisible: (v: boolean) => void;
 }
 
 export const QuestSystem = ({ user, setUser, addXp, notify, setIsKeyboardVisible }: QuestSystemProps) => {
+  const { tr } = useLanguage();
   const [isAdding, setIsAdding] = useState(false);
   const [text, setText] = useState('');
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
 
-  const handleAddTask = () => {
-    if (!text.trim()) return;
+  const todayKey = getLocalDateKey();
+
+  const handleAddTask = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!text.trim()) {
+      notify(tr.quests.enterTaskError, 'info');
+      return;
+    }
     const newTask: Task = {
       id: Date.now().toString(),
       text: text.trim(),
       completed: false,
-      difficulty
+      difficulty,
     };
-    setUser((prev: UserState) => ({ ...prev, tasks: [newTask, ...prev.tasks] }));
+    setUser(prev => ({ ...prev, tasks: [newTask, ...prev.tasks] }));
     setText('');
     setIsAdding(false);
-    notify('Quest initialized 🎯', 'info');
+    setIsKeyboardVisible(false);
+    notify(tr.quests.questAdded, 'info');
   };
 
   const completeTask = (taskId: string) => {
@@ -39,41 +48,50 @@ export const QuestSystem = ({ user, setUser, addXp, notify, setIsKeyboardVisible
 
     const xpMap = { easy: 10, medium: 25, hard: 50 };
     const xp = xpMap[task.difficulty];
+    const incompleteRemaining = user.tasks.filter(t => !t.completed && t.id !== taskId).length;
+    const shouldAwardDailyBonus =
+      incompleteRemaining === 0 &&
+      user.tasks.length > 0 &&
+      user.lastDailyBonusDate !== todayKey;
 
-    setUser((prev: UserState) => ({
+    setUser(prev => ({
       ...prev,
-      tasks: prev.tasks.map(t => t.id === taskId ? { ...t, completed: true, completedAt: new Date().toISOString() } : t)
+      lastDailyBonusDate: shouldAwardDailyBonus ? todayKey : prev.lastDailyBonusDate,
+      tasks: prev.tasks.map(t =>
+        t.id === taskId ? { ...t, completed: true, completedAt: new Date().toISOString() } : t
+      ),
     }));
 
-    addXp(xp, `Quest Completed: ${task.text}`);
-    
-    // Check if daily completion bonus
-    const incompleteToday = user.tasks.filter(t => !t.completed && t.id !== taskId).length;
-    if (incompleteToday === 0 && user.tasks.length > 0) {
-      addXp(100, 'Daily Objective Cleared! 🏆');
-      notify('All quests completed! +100 bonus XP', 'success');
+    addXp(xp, `${tr.quests.questReasonPrefix}: ${task.text}`);
+
+    if (shouldAwardDailyBonus) {
+      addXp(100, tr.quests.dailyClearedReason);
     }
   };
 
   const removeTask = (taskId: string) => {
-    setUser((prev: UserState) => ({ ...prev, tasks: prev.tasks.filter(t => t.id !== taskId) }));
+    setUser(prev => ({ ...prev, tasks: prev.tasks.filter(t => t.id !== taskId) }));
   };
 
   const activeQuests = user.tasks.filter(t => !t.completed);
-  const completedQuests = user.tasks.filter(t => t.completed);
+  const completedToday = user.tasks.filter(t => {
+    if (!t.completed || !t.completedAt) return false;
+    const d = new Date(t.completedAt);
+    return !Number.isNaN(d.getTime()) && getLocalDateKey(d) === todayKey;
+  });
 
   return (
     <section className="space-y-4">
-      <div className="flex justify-between items-center px-1">
-        <div>
-          <h3 className="font-black text-[12px] uppercase tracking-[0.2em] text-cyan-400">Active Missions</h3>
-          <p className="text-[8px] text-gray-500 uppercase tracking-widest mt-0.5">Initialize targets for high XP yield</p>
+      <div className="flex justify-between items-center px-1 gap-2">
+        <div className="min-w-0">
+          <h3 className="font-black text-xs tracking-wider text-cyan-400">{tr.quests.activeQuests}</h3>
+          <p className="text-[11px] text-gray-400 mt-0.5">{tr.quests.subtitle}</p>
         </div>
-        <button 
+        <button
           onClick={() => setIsAdding(!isAdding)}
-          className="flex items-center gap-2 glass px-4 py-2 rounded-xl text-[10px] font-black uppercase text-cyan-400 active:scale-95 transition-all"
+          className="flex items-center gap-1.5 glass px-3.5 py-2 rounded-xl text-[11px] font-bold text-cyan-400 active:scale-95 transition-all shrink-0"
         >
-          <Plus className="w-3 h-3" /> New Target
+          <Plus className="w-3.5 h-3.5" /> {tr.quests.newTarget}
         </button>
       </div>
 
@@ -84,36 +102,56 @@ export const QuestSystem = ({ user, setUser, addXp, notify, setIsKeyboardVisible
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
           >
-            <GlassCard className="border-cyan-400/20 space-y-4">
-              <input 
-                value={text}
-                onChange={e => setText(e.target.value)}
-                onFocus={() => setIsKeyboardVisible(true)}
-                onBlur={() => setIsKeyboardVisible(false)}
-                placeholder="Target objective name..."
-                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-xs focus:border-cyan-400 outline-none transition-all"
-                autoFocus
-              />
-              <div className="flex justify-between items-center">
-                <div className="flex gap-2">
-                  {(['easy', 'medium', 'hard'] as const).map(d => (
+            <GlassCard className="border-cyan-400/20">
+              <form onSubmit={handleAddTask} className="space-y-4">
+                <input
+                  value={text}
+                  onChange={e => setText(e.target.value)}
+                  onFocus={() => setIsKeyboardVisible(true)}
+                  onBlur={() => setIsKeyboardVisible(false)}
+                  placeholder={tr.quests.placeholder}
+                  style={{ fontSize: '16px' }}
+                  className="w-full bg-white/5 border border-white/15 rounded-2xl px-4 py-3.5 text-white focus:border-cyan-400 outline-none transition-all"
+                  autoFocus
+                />
+                <div className="flex flex-wrap justify-between items-center gap-3">
+                  <div className="flex gap-1.5">
+                    {(['easy', 'medium', 'hard'] as const).map(d => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setDifficulty(d)}
+                        className={cn(
+                          'px-3 py-1.5 rounded-lg text-[10px] font-bold transition-all',
+                          difficulty === d
+                            ? 'bg-cyan-400 text-black shadow-[0_0_15px_rgba(34,211,238,0.3)]'
+                            : 'glass text-gray-400'
+                        )}
+                      >
+                        {tr.quests.difficulty[d]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 ml-auto">
                     <button
-                      key={d}
-                      onClick={() => setDifficulty(d)}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-widest transition-all",
-                        difficulty === d ? "bg-cyan-400 text-black shadow-[0_0_15px_rgba(34,211,238,0.3)]" : "glass text-gray-500"
-                      )}
+                      type="button"
+                      onClick={() => {
+                        setIsAdding(false);
+                        setIsKeyboardVisible(false);
+                      }}
+                      className="text-[11px] text-gray-400 font-bold px-3 py-2"
                     >
-                      {d}
+                      {tr.common.cancel}
                     </button>
-                  ))}
+                    <button
+                      type="submit"
+                      className="neon-bg-cyan text-black px-5 py-2 rounded-xl text-[11px] font-black"
+                    >
+                      {tr.common.add}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                    <button onClick={() => setIsAdding(false)} className="text-[10px] text-gray-500 font-bold uppercase p-2">Cancel</button>
-                    <button onClick={handleAddTask} className="neon-bg-cyan text-black px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest">Deploy</button>
-                </div>
-              </div>
+              </form>
             </GlassCard>
           </motion.div>
         )}
@@ -121,9 +159,11 @@ export const QuestSystem = ({ user, setUser, addXp, notify, setIsKeyboardVisible
 
       <div className="space-y-3">
         {activeQuests.length === 0 && !isAdding && (
-          <div className="text-center py-12 glass rounded-3xl border border-white/5 opacity-50">
-            <Trophy className="w-8 h-8 text-white/5 mx-auto mb-2" />
-            <p className="text-[10px] uppercase tracking-widest font-bold">All objectives secured. System idle.</p>
+          <div className="text-center py-10 glass rounded-3xl border border-white/5 opacity-75">
+            <Trophy className="w-8 h-8 text-white/15 mx-auto mb-2" />
+            <p className="text-xs font-semibold text-gray-400">
+              {tr.quests.empty}
+            </p>
           </div>
         )}
 
@@ -134,28 +174,34 @@ export const QuestSystem = ({ user, setUser, addXp, notify, setIsKeyboardVisible
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 20 }}
-              transition={{ delay: i * 0.05 }}
+              transition={{ delay: i * 0.04 }}
             >
-              <GlassCard 
+              <GlassCard
                 onClick={() => completeTask(task.id)}
-                className="flex items-center justify-between group cursor-pointer border-white/5"
+                className="flex items-center justify-between gap-3 group cursor-pointer border-white/5"
               >
-                <div className="flex items-center gap-4">
-                  <div className="w-6 h-6 rounded-lg border border-white/20 flex items-center justify-center transition-all group-hover:border-cyan-400 group-hover:shadow-[0_0_10px_rgba(34,211,238,0.2)]">
-                    <CheckCircle2 className="w-4 h-4 text-white/10 group-hover:text-cyan-400 transition-colors" />
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div className="w-6 h-6 shrink-0 rounded-lg border border-white/25 flex items-center justify-center transition-all group-hover:border-cyan-400">
+                    <CheckCircle2 className="w-4 h-4 text-white/20 group-hover:text-cyan-400 transition-colors" />
                   </div>
-                  <div>
-                    <h4 className="text-sm font-black text-white">{task.text}</h4>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-sm font-bold text-white break-words">{task.text}</h4>
                     <div className="flex gap-2 mt-1">
-                      <NeonBadge color={task.difficulty === 'hard' ? 'pink' : task.difficulty === 'medium' ? 'purple' : 'cyan'}>
-                        {task.difficulty} Yield: {task.difficulty === 'hard' ? '+50' : task.difficulty === 'medium' ? '+25' : '+10'} XP
+                      <NeonBadge
+                        color={task.difficulty === 'hard' ? 'pink' : task.difficulty === 'medium' ? 'purple' : 'cyan'}
+                      >
+                        {tr.quests.difficulty[task.difficulty]} • {task.difficulty === 'hard' ? '+50' : task.difficulty === 'medium' ? '+25' : '+10'} XP
                       </NeonBadge>
                     </div>
                   </div>
                 </div>
-                <button 
-                  onClick={e => { e.stopPropagation(); removeTask(task.id); }}
-                  className="p-2 text-gray-800 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
+                <button
+                  onClick={e => {
+                    e.stopPropagation();
+                    removeTask(task.id);
+                  }}
+                  aria-label={`${tr.quests.deleteAriaPrefix} ${task.text}`}
+                  className="p-2 text-gray-500 hover:text-red-400 transition-colors shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -164,17 +210,22 @@ export const QuestSystem = ({ user, setUser, addXp, notify, setIsKeyboardVisible
           ))}
         </AnimatePresence>
 
-        {completedQuests.length > 0 && (
-          <div className="mt-8 space-y-3 opacity-40">
-            <h5 className="text-[8px] font-black uppercase text-gray-600 tracking-[0.4em] pl-1">Completed Today</h5>
-            {completedQuests.slice(0, 3).map(task => (
-                <div key={task.id} className="flex items-center justify-between glass p-3 rounded-2xl border-white/5 grayscale">
-                    <div className="flex items-center gap-3">
-                        <CheckCircle2 className="w-4 h-4 text-cyan-400" />
-                        <span className="text-xs font-bold line-through text-gray-500">{task.text}</span>
-                    </div>
-                    <span className="text-[8px] font-black text-cyan-400/50">SECURED</span>
+        {completedToday.length > 0 && (
+          <div className="mt-6 space-y-2.5 opacity-60">
+            <h5 className="text-[10px] font-bold text-gray-400 pl-1">
+              {tr.quests.completedToday} ({completedToday.length})
+            </h5>
+            {completedToday.slice(0, 5).map(task => (
+              <div
+                key={task.id}
+                className="flex items-center justify-between glass p-3 rounded-2xl border-white/5 gap-2"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <span className="text-xs font-semibold line-through text-gray-400 truncate">{task.text}</span>
                 </div>
+                <span className="text-[10px] font-bold text-cyan-400/75 shrink-0">{tr.quests.doneBadge}</span>
+              </div>
             ))}
           </div>
         )}

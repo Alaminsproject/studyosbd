@@ -1,24 +1,37 @@
 {
-  "name": "HSC StudyOS",
+  "id": "/",
+  "name": "StudyOS",
   "short_name": "StudyOS",
-  "description": "Premium HSC Study Tracker - Pomodoro, Syllabus, Countdown & More",
+  "description": "StudyOS — From Distracted to Disciplined · নিজেকে গড়ার প্রতিদিনের সঙ্গী।",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#050510",
-  "theme_color": "#00f5ff",
+  "background_color": "#020408",
+  "theme_color": "#030712",
   "orientation": "portrait-primary",
   "scope": "/",
-  "lang": "en",
+  "lang": "bn",
   "categories": ["education", "productivity"],
   "icons": [
     {
-      "src": "https://raw.githubusercontent.com/Alaminsproject/HSC-StudyOS/main/logo.png",
+      "src": "/logo.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "https://raw.githubusercontent.com/Alaminsproject/HSC-StudyOS/main/logo.png",
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

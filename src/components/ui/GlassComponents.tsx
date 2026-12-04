@@ -19,7 +19,7 @@ export const ViewHeader = ({ title, icon: Icon, image }: any) => (
   <div className="flex items-center gap-3 mb-6">
     <div className="p-2 glass rounded-xl overflow-hidden flex items-center justify-center w-10 h-10">
       {image ? (
-        <img src={image} alt="Logo" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+        <img src={image} alt="Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
       ) : (
         <Icon className="w-6 h-6 text-cyan-400" />
       )}

@@ -1,0 +1,329 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 80 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/community_admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/community_admins/$(request.auth.uid)).data.active == true;
+    }
+
+    function isValidStatus(s) {
+      return s in [
+        'Pending',
+        'Under Review',
+        'Approved',
+        'Matched',
+        'In Progress',
+        'Fulfilled',
+        'Rejected',
+        'Cancelled'
+      ];
+    }
+
+    function isValidSubmissionCreate(data, submissionId) {
+      return data.keys().hasAll(['id', 'type', 'title', 'description', 'status', 'submitterType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'type', 'title', 'description', 'classLevelOrCategory', 'subjectOrItem',
+          'quantityLabel', 'districtOrArea', 'status', 'matchedSubmissionId', 'matchedSummary',
+          'adminNote', 'submittedByUid', 'submitterType', 'createdAt', 'updatedAt'
+        ])
+        && data.id == submissionId
+        && data.type in ['book_donation', 'book_request', 'educational_assistance', 'other_donation', 'volunteer_join']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1500
+        && data.status == 'Pending'
+        && (!('classLevelOrCategory' in data) || (data.classLevelOrCategory is string && data.classLevelOrCategory.size() <= 80))
+        && (!('subjectOrItem' in data) || (data.subjectOrItem is string && data.subjectOrItem.size() <= 120))
+        && (!('quantityLabel' in data) || (data.quantityLabel is string && data.quantityLabel.size() <= 60))
+        && (!('districtOrArea' in data) || (data.districtOrArea is string && data.districtOrArea.size() <= 100))
+        && !('matchedSubmissionId' in data)
+        && !('matchedSummary' in data)
+        && !('adminNote' in data)
+        && (
+          (data.submitterType == 'guest' && !('submittedByUid' in data))
+          || (isSignedIn() && data.submitterType == 'authenticated' && data.submittedByUid == request.auth.uid)
+        )
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidSubmissionAdminUpdate(data) {
+      return data.keys().hasAll(['id', 'type', 'title', 'description', 'status', 'submitterType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'type', 'title', 'description', 'classLevelOrCategory', 'subjectOrItem',
+          'quantityLabel', 'districtOrArea', 'status', 'matchedSubmissionId', 'matchedSummary',
+          'adminNote', 'submittedByUid', 'submitterType', 'createdAt', 'updatedAt'
+        ])
+        && isValidStatus(data.status)
+        && (!('matchedSubmissionId' in data) || (data.matchedSubmissionId is string && data.matchedSubmissionId.size() <= 80))
+        && (!('matchedSummary' in data) || (data.matchedSummary is string && data.matchedSummary.size() <= 200))
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500))
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidPrivateContact(data) {
+      return data.keys().hasAll(['contactName', 'preferredContactMethod', 'updatedAt'])
+        && data.keys().hasOnly(['contactName', 'phone', 'email', 'address', 'preferredContactMethod', 'submittedByUid', 'updatedAt'])
+        && data.contactName is string && data.contactName.size() >= 2 && data.contactName.size() <= 100
+        && data.preferredContactMethod in ['phone', 'whatsapp', 'email', 'other']
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 120))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && (!('submittedByUid' in data) || (isSignedIn() && data.submittedByUid == request.auth.uid))
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidPublicListing(data, listingId) {
+      return data.keys().hasAll(['id', 'type', 'title', 'status', 'published', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'type', 'title', 'subjectOrItem', 'classLevelOrCategory',
+          'quantityLabel', 'districtOrArea', 'status', 'sourceSubmissionId',
+          'published', 'createdAt', 'updatedAt'
+        ])
+        && data.id == listingId
+        && data.type in ['book_donation', 'book_request']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.status in ['Approved', 'Matched', 'In Progress', 'Fulfilled']
+        && data.published is bool;
+    }
+
+    function isValidOpportunity(data, oppId) {
+      return data.keys().hasAll(['id', 'title', 'category', 'organization', 'summary', 'status', 'published', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'titleBn', 'category', 'organization', 'deadline', 'eligibility',
+          'summary', 'summaryBn', 'applyUrl', 'status', 'published', 'createdAt', 'updatedAt'
+        ])
+        && data.id == oppId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.category in ['scholarship', 'course', 'competition', 'volunteering', 'internship', 'other']
+        && data.organization is string && data.organization.size() >= 2 && data.organization.size() <= 120
+        && data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 1000
+        && (!('applyUrl' in data) || (data.applyUrl is string && data.applyUrl.size() <= 300 && data.applyUrl.matches('^https?://.+')))
+        && data.status in ['Approved', 'In Progress', 'Fulfilled', 'Cancelled']
+        && data.published is bool;
+    }
+
+    function isValidVolunteerActivity(data, actId) {
+      return data.keys().hasAll(['id', 'title', 'description', 'status', 'published', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'titleBn', 'description', 'descriptionBn',
+          'area', 'scheduleText', 'neededVolunteersText', 'status', 'published', 'createdAt', 'updatedAt'
+        ])
+        && data.id == actId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1200
+        && isValidStatus(data.status)
+        && data.published is bool;
+    }
+
+    function isValidHistoricalRecord(data, recId) {
+      return data.keys().hasAll(['id', 'title', 'category', 'description', 'verificationStatus', 'status', 'published', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'category', 'description', 'activityDate', 'quantityText',
+          'beneficiariesText', 'locationText', 'evidenceNote', 'verificationStatus',
+          'status', 'published', 'createdAt', 'updatedAt', 'reviewedAt', 'reviewedByUid'
+        ])
+        && data.id == recId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.category in ['book_donation', 'educational_assistance', 'other_donation', 'volunteer_activity', 'opportunity_support', 'other']
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1500
+        && data.verificationStatus in ['unverified', 'reviewed_verified']
+        && isValidStatus(data.status)
+        && data.published is bool;
+    }
+
+    function isValidExtracurricularOpportunity(data, itemId) {
+      return data.keys().hasAll(['id', 'title', 'opportunityType', 'category', 'organizer', 'format', 'summary', 'status', 'published', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'titleBn', 'opportunityType', 'category', 'organizer',
+          'eventDate', 'deadline', 'eligibility', 'format', 'location',
+          'registrationDetails', 'registrationUrl', 'summary', 'summaryBn',
+          'status', 'published', 'createdAt', 'updatedAt'
+        ])
+        && data.id == itemId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.opportunityType in ['competition', 'club', 'event_workshop', 'leadership']
+        && data.category in [
+          'science_fair', 'olympiad', 'debate', 'quiz', 'cultural', 'sports',
+          'programming', 'robotics', 'social_org', 'seminar_workshop',
+          'training_camp', 'conference', 'student_leader', 'other'
+        ]
+        && data.organizer is string && data.organizer.size() >= 2 && data.organizer.size() <= 120
+        && data.format in ['online', 'in_person', 'hybrid']
+        && data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 1200
+        && (!('registrationUrl' in data) || (data.registrationUrl is string && data.registrationUrl.size() <= 300 && data.registrationUrl.matches('^https?://.+')))
+        && data.status in ['Approved', 'In Progress', 'Fulfilled', 'Cancelled']
+        && data.published is bool;
+    }
+
+    function isValidStudentActivityRecord(data, recordId) {
+      return data.keys().hasAll(['id', 'title', 'opportunityType', 'category', 'format', 'description', 'shareConsent', 'shareStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'opportunityType', 'category', 'organizer', 'activityDate',
+          'format', 'location', 'roleOrPosition', 'awardOrAchievement', 'description',
+          'evidenceUrl', 'evidenceFileName', 'evidenceMimeType', 'evidenceDataUrl',
+          'shareConsent', 'shareStatus', 'publicDisplayName', 'submittedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == recordId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.opportunityType in ['competition', 'club', 'event_workshop', 'leadership']
+        && data.category in [
+          'science_fair', 'olympiad', 'debate', 'quiz', 'cultural', 'sports',
+          'programming', 'robotics', 'social_org', 'seminar_workshop',
+          'training_camp', 'conference', 'student_leader', 'other'
+        ]
+        && data.format in ['online', 'in_person', 'hybrid']
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1500
+        && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 300 && data.evidenceUrl.matches('^https?://.+')))
+        && (!('evidenceDataUrl' in data) || (data.evidenceDataUrl is string && data.evidenceDataUrl.size() <= 400000 && data.evidenceDataUrl.matches('^data:(image/(png|jpeg|webp)|application/pdf);base64,.+')))
+        && data.shareConsent is bool
+        && data.shareStatus in ['private', 'pending_review', 'approved', 'rejected'];
+    }
+
+    // Admin allowlist (read-only by authenticated user for self-verification; manage via Firebase Console)
+    match /community_admins/{adminUid} {
+      allow get: if isSignedIn() && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Private Community Submissions (No unauthenticated reads; no cross-user reads)
+    match /community_submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (
+        isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if isValidId(submissionId) && isValidSubmissionCreate(request.resource.data, submissionId);
+      allow update: if isValidId(submissionId) && (
+        (isAdmin() && isValidSubmissionAdminUpdate(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'matchedSubmissionId', 'matchedSummary', 'adminNote', 'updatedAt']))
+        || (isSignedIn()
+          && resource.data.submittedByUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.status == 'Cancelled')
+      );
+      allow delete: if isAdmin();
+
+      // Strictly isolated PII contact details
+      match /private/contact {
+        allow get: if isValidId(submissionId) && (
+          isAdmin()
+          || (isSignedIn() && get(/databases/$(database)/documents/community_submissions/$(submissionId)).data.submittedByUid == request.auth.uid)
+        );
+        allow list: if false;
+        allow create: if isValidId(submissionId)
+          && !exists(/databases/$(database)/documents/community_submissions/$(submissionId))
+          && existsAfter(/databases/$(database)/documents/community_submissions/$(submissionId))
+          && isValidPrivateContact(request.resource.data)
+          && (
+            (getAfter(/databases/$(database)/documents/community_submissions/$(submissionId)).data.submitterType == 'guest'
+              && !('submittedByUid' in request.resource.data))
+            || (isSignedIn()
+              && getAfter(/databases/$(database)/documents/community_submissions/$(submissionId)).data.submitterType == 'authenticated'
+              && getAfter(/databases/$(database)/documents/community_submissions/$(submissionId)).data.submittedByUid == request.auth.uid
+              && request.resource.data.submittedByUid == request.auth.uid)
+          );
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // Anonymized public book donation/request listings (admin-approved, zero PII)
+    match /community_public_listings/{listingId} {
+      allow get: if isValidId(listingId) && (resource.data.published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create, update: if isValidId(listingId) && isAdmin() && isValidPublicListing(request.resource.data, listingId);
+      allow delete: if isValidId(listingId) && isAdmin();
+    }
+
+    // Opportunities (public when published; admin write)
+    match /community_opportunities/{opportunityId} {
+      allow get: if isValidId(opportunityId) && (resource.data.published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create, update: if isValidId(opportunityId) && isAdmin() && isValidOpportunity(request.resource.data, opportunityId);
+      allow delete: if isValidId(opportunityId) && isAdmin();
+    }
+
+    // Volunteer Activities (public when published; admin write)
+    match /community_volunteer_activities/{activityId} {
+      allow get: if isValidId(activityId) && (resource.data.published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create, update: if isValidId(activityId) && isAdmin() && isValidVolunteerActivity(request.resource.data, activityId);
+      allow delete: if isValidId(activityId) && isAdmin();
+    }
+
+    // Historical Contribution Records (unverified until reviewed; admin write)
+    match /community_historical_records/{recordId} {
+      allow get: if isValidId(recordId) && (resource.data.published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create, update: if isValidId(recordId) && isAdmin() && isValidHistoricalRecord(request.resource.data, recordId);
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // Extracurricular Opportunities (public when published; admin write)
+    match /community_extracurricular_opportunities/{itemId} {
+      allow get: if isValidId(itemId) && (resource.data.published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create, update: if isValidId(itemId) && isAdmin() && isValidExtracurricularOpportunity(request.resource.data, itemId);
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // Student Extracurricular Records (private by default; public ONLY if shareConsent == true && shareStatus == 'approved')
+    match /community_student_activities/{recordId} {
+      allow get: if isValidId(recordId) && (
+        isAdmin()
+        || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
+        || (resource.data.shareConsent == true && resource.data.shareStatus == 'approved')
+      );
+      allow list: if isAdmin()
+        || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
+        || (resource.data.shareConsent == true && resource.data.shareStatus == 'approved');
+      allow create: if isValidId(recordId)
+        && isValidStudentActivityRecord(request.resource.data, recordId)
+        && (
+          (request.resource.data.shareConsent == false && request.resource.data.shareStatus == 'private')
+          || (request.resource.data.shareConsent == true && request.resource.data.shareStatus == 'pending_review')
+        )
+        && (
+          !('submittedByUid' in request.resource.data)
+          || (isSignedIn() && request.resource.data.submittedByUid == request.auth.uid)
+        );
+      allow update: if isValidId(recordId)
+        && isValidStudentActivityRecord(request.resource.data, recordId)
+        && (
+          (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shareStatus', 'updatedAt']))
+          || (
+            isSignedIn()
+            && resource.data.submittedByUid == request.auth.uid
+            && request.resource.data.submittedByUid == resource.data.submittedByUid
+            && (
+              (request.resource.data.shareConsent == false && request.resource.data.shareStatus == 'private')
+              || (request.resource.data.shareConsent == true && request.resource.data.shareStatus == 'pending_review')
+            )
+          )
+        );
+      allow delete: if isValidId(recordId) && (
+        isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
+      );
+    }
+
+    // Connectivity probe document
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

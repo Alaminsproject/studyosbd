@@ -1,11 +1,13 @@
-
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Trophy, Zap, Sparkles } from 'lucide-react';
+import { Trophy, Zap, ChevronRight } from 'lucide-react';
 import { RANKS } from '@/constants';
+import { useLanguage } from '@/i18n/LanguageContext';
 
 export const LevelUpOverlay = ({ level, onClose }: { level: number, onClose: () => void }) => {
+  const { tr } = useLanguage();
   const currentRank = RANKS.reduce((prev, curr) => (level >= curr.level ? curr : prev), RANKS[0]);
+  const localizedRankName = tr.analytics.ranks[currentRank.level] ?? currentRank.name;
   const [show, setShow] = useState(true);
 
   useEffect(() => {
@@ -23,6 +25,7 @@ export const LevelUpOverlay = ({ level, onClose }: { level: number, onClose: () 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          onClick={() => { setShow(false); setTimeout(onClose, 250); }}
           className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/90 backdrop-blur-xl"
         >
           <motion.div 
@@ -43,22 +46,22 @@ export const LevelUpOverlay = ({ level, onClose }: { level: number, onClose: () 
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.4 }}
             >
-              <h2 className="text-4xl font-black italic tracking-tighter text-white mb-2">LEVEL UP!</h2>
+              <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-white mb-2">{tr.levelUp.title}</h2>
               <div className="flex items-center justify-center gap-2 mb-8">
-                <span className="text-gray-500 line-through text-xl">LVL {level - 1}</span>
+                <span className="text-gray-500 line-through text-xl">{tr.levelUp.lvlPrefix} {level - 1}</span>
                 <ChevronRight className="w-4 h-4 text-cyan-400" />
-                <span className="text-cyan-400 font-bold text-3xl">LVL {level}</span>
+                <span className="text-cyan-400 font-bold text-3xl">{tr.levelUp.lvlPrefix} {level}</span>
               </div>
               
               <div className="glass p-6 rounded-[2.5rem] border-white/10 inline-block">
-                <p className="text-[10px] text-gray-500 uppercase tracking-widest mb-3">New Rank Unlocked</p>
+                <p className="text-[11px] text-gray-400 font-bold mb-3">{tr.levelUp.rankUnlocked}</p>
                 <div className="flex items-center gap-3">
                   <div className={`p-4 rounded-2xl ${currentRank.bg} ${currentRank.color}`}>
                     {currentRank.icon}
                   </div>
                   <div className="text-left">
-                    <h3 className="font-bold text-xl text-white">{currentRank.name}</h3>
-                    <p className="text-[10px] text-gray-400 uppercase tracking-widest">Protocol Verified</p>
+                    <h3 className="font-bold text-xl text-white">{localizedRankName}</h3>
+                    <p className="text-[11px] text-gray-400">{tr.levelUp.tapToContinue}</p>
                   </div>
                 </div>
               </div>
@@ -81,7 +84,7 @@ export const LevelUpOverlay = ({ level, onClose }: { level: number, onClose: () 
                   </motion.div>
                 ))}
               </div>
-              <p className="text-[10px] text-gray-500 uppercase tracking-[0.5em]">Continuing Evolution...</p>
+              <p className="text-[11px] text-gray-400 tracking-widest">{tr.levelUp.advancing}</p>
             </motion.div>
           </motion.div>
         </motion.div>
@@ -89,5 +92,3 @@ export const LevelUpOverlay = ({ level, onClose }: { level: number, onClose: () 
     </AnimatePresence>
   );
 };
-
-import { ChevronRight } from 'lucide-react';
