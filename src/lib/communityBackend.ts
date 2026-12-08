@@ -45,6 +45,7 @@ import {
   PrivateContactDetails,
   StudentExtracurricularRecord,
 } from '@/types/community';
+import { StudentProfileDoc } from '@/types';
 
 export const COMMUNITY_STORAGE_KEY = 'studyos_community_v1';
 const COOLDOWN_MS = 45_000;
@@ -1220,5 +1221,28 @@ export async function updateStudentActivityShareStatusAdmin(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `community_student_activities/${recordId}`);
+  }
+}
+
+export async function fetchStudentProfile(uid: string): Promise<StudentProfileDoc | null> {
+  const services = getFirebaseServices();
+  if (!services) return null;
+  try {
+    const snap = await getDoc(doc(services.db, 'users', uid));
+    return snap.exists() ? (snap.data() as StudentProfileDoc) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `users/${uid}`);
+    return null;
+  }
+}
+
+export async function saveStudentProfile(profile: StudentProfileDoc): Promise<void> {
+  const services = getFirebaseServices();
+  if (!services) throw new Error('FIREBASE_NOT_CONFIGURED');
+  const path = `users/${profile.uid}`;
+  try {
+    await setDoc(doc(services.db, 'users', profile.uid), JSON.parse(JSON.stringify(profile)));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

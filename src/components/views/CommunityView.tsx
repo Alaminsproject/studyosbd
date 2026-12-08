@@ -31,8 +31,10 @@ import {
   createCommunitySubmission,
   fetchAdminInboxData,
   fetchPublicCommunityFeed,
+  fetchStudentProfile,
   loadLocalCommunityStore,
   retryQueuedSubmission,
+  saveStudentProfile,
   sanitizeHttpUrl,
   signInWithGoogleOptional,
   signOutOptional,
@@ -53,7 +55,7 @@ import {
   PreferredContactMethod,
   StudentExtracurricularRecord,
 } from '@/types/community';
-import { AdminStudyTask } from '@/types';
+import { AdminStudyTask, StudentProfileDoc } from '@/types';
 import { fetchAllStudyTasksAdmin } from '@/lib/studyTasksBackend';
 
 type CommunitySectionTab =
@@ -109,6 +111,14 @@ export const CommunityView = ({
   const [adminSharedActivities, setAdminSharedActivities] = useState<StudentExtracurricularRecord[]>([]);
   const [adminStudyTasks, setAdminStudyTasks] = useState<AdminStudyTask[]>([]);
 
+  // Student profile states
+  const [studentProfile, setStudentProfile] = useState<StudentProfileDoc | null>(null);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [profileDisplayName, setProfileDisplayName] = useState('');
+  const [profileGrade, setProfileGrade] = useState('SSC (Class 9-10)');
+  const [profileInstitution, setProfileInstitution] = useState('');
+  const [profileAvatar, setProfileAvatar] = useState('🎓');
+
   // Active form subtype per section
   const [bookFormType, setBookFormType] = useState<'book_donation' | 'book_request'>('book_donation');
   const [aidFormType, setAidFormType] = useState<'educational_assistance' | 'other_donation'>('educational_assistance');
@@ -146,14 +156,53 @@ export const CommunityView = ({
     const unsub = subscribeAuthState(async user => {
       setAuthUser(user);
       if (user) {
-        const adminFlag = await verifyIsFirebaseAdmin(user.uid);
+        const [adminFlag, profile] = await Promise.all([
+          verifyIsFirebaseAdmin(user.uid),
+          fetchStudentProfile(user.uid),
+        ]);
         setIsAdminUser(adminFlag);
+        setStudentProfile(profile);
+        if (!profile) {
+          setProfileDisplayName(user.displayName || '');
+          setProfileGrade('SSC (Class 9-10)');
+          setProfileInstitution('');
+          setProfileAvatar('🎓');
+          setShowProfileModal(true);
+        }
       } else {
         setIsAdminUser(false);
+        setStudentProfile(null);
       }
     });
     return unsub;
   }, []);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authUser) return;
+    if (profileDisplayName.trim().length < 2) {
+      notify(tr.community.profileModal.displayNameLabel + ' (min 2 characters)', 'info');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const docData: StudentProfileDoc = {
+      uid: authUser.uid,
+      displayName: profileDisplayName.trim().slice(0, 100),
+      grade: profileGrade.trim().slice(0, 80),
+      institution: profileInstitution.trim().slice(0, 120) || undefined,
+      avatar: profileAvatar.trim().slice(0, 60) || '🎓',
+      createdAt: studentProfile?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    try {
+      await saveStudentProfile(docData);
+      setStudentProfile(docData);
+      setShowProfileModal(false);
+      notify(tr.community.profileModal.savedToast, 'success');
+    } catch {
+      notify('Failed to save profile', 'info');
+    }
+  };
 
   const refreshAll = useCallback(async () => {
     const local = loadLocalCommunityStore();
@@ -555,6 +604,30 @@ export const CommunityView = ({
           )}
         </div>
         <p className="text-[11px] text-gray-300 leading-relaxed">{tr.community.guestInfoNotice}</p>
+        {authUser && studentProfile && (
+          <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xl">{studentProfile.avatar || '🎓'}</span>
+              <div>
+                <p className="text-xs font-black text-white">{studentProfile.displayName}</p>
+                <p className="text-[10px] text-gray-400">{studentProfile.grade}{studentProfile.institution ? ` • ${studentProfile.institution}` : ''}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setProfileDisplayName(studentProfile.displayName);
+                setProfileGrade(studentProfile.grade);
+                setProfileInstitution(studentProfile.institution || '');
+                setProfileAvatar(studentProfile.avatar || '🎓');
+                setShowProfileModal(true);
+              }}
+              className="px-2.5 py-1 glass rounded-lg text-[10px] font-bold text-cyan-300 border border-cyan-400/30"
+            >
+              {tr.community.profileModal.editProfileBtn}
+            </button>
+          </div>
+        )}
       </GlassCard>
 
       {/* Main Community Sub-Navigation */}
@@ -1001,6 +1074,86 @@ export const CommunityView = ({
           notify={notify}
           setIsKeyboardVisible={setIsKeyboardVisible}
         />
+      )}
+
+      {showProfileModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <GlassCard className="w-full max-w-md p-5 border-white/20 space-y-4 bg-slate-900/95 shadow-2xl">
+            <div>
+              <h3 className="text-sm font-black text-white">{tr.community.profileModal.title}</h3>
+              <p className="text-[11px] text-gray-400 mt-0.5">{tr.community.profileModal.sub}</p>
+            </div>
+            <form onSubmit={handleSaveProfile} className="space-y-3.5">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-300 block">{tr.community.profileModal.displayNameLabel}</label>
+                <input
+                  type="text"
+                  value={profileDisplayName}
+                  onChange={e => setProfileDisplayName(e.target.value)}
+                  placeholder={tr.community.profileModal.displayNamePlaceholder}
+                  style={mobileInputStyle}
+                  className="w-full bg-white/5 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-300 block">{tr.community.profileModal.gradeLabel}</label>
+                  <select
+                    value={profileGrade}
+                    onChange={e => setProfileGrade(e.target.value)}
+                    style={mobileInputStyle}
+                    className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs outline-none focus:border-cyan-400"
+                  >
+                    {['Class 6', 'Class 7', 'Class 8', 'SSC (Class 9-10)', 'HSC (Class 11-12)', 'Admission / University', 'Other'].map(g => (
+                      <option key={g} value={g} className="bg-slate-900 text-white">{g}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-300 block">{tr.community.profileModal.avatarLabel}</label>
+                  <select
+                    value={profileAvatar}
+                    onChange={e => setProfileAvatar(e.target.value)}
+                    style={mobileInputStyle}
+                    className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs outline-none focus:border-cyan-400"
+                  >
+                    {['🎓', '📚', '⭐', '🚀', '🔬', '💡', '🛡️', '🏆'].map(av => (
+                      <option key={av} value={av} className="bg-slate-900 text-white">{av} (Avatar)</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-300 block">{tr.community.profileModal.institutionLabel}</label>
+                <input
+                  type="text"
+                  value={profileInstitution}
+                  onChange={e => setProfileInstitution(e.target.value)}
+                  placeholder={tr.community.profileModal.institutionPlaceholder}
+                  style={mobileInputStyle}
+                  className="w-full bg-white/5 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                {studentProfile && (
+                  <button
+                    type="button"
+                    onClick={() => setShowProfileModal(false)}
+                    className="px-3.5 py-2 glass rounded-xl text-xs font-bold text-gray-300 min-h-[38px]"
+                  >
+                    Cancel
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="px-4 py-2.5 neon-bg-cyan text-black font-black text-xs rounded-xl min-h-[38px]"
+                >
+                  {tr.community.profileModal.saveBtn}
+                </button>
+              </div>
+            </form>
+          </GlassCard>
+        </div>
       )}
     </motion.div>
   );

@@ -82,6 +82,16 @@ export interface StudentProfile {
   leaderboardAlias?: string;
 }
 
+export interface StudentProfileDoc {
+  uid: string;
+  displayName: string;
+  grade: string;
+  institution?: string;
+  avatar?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface StudyGoals {
   dailyStudyHours: number;
   weeklyStudyHours: number;

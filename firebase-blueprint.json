@@ -46,6 +46,15 @@
       "submittedByUid": "string?",
       "createdAt": "string",
       "updatedAt": "string"
+    },
+    "StudentProfile": {
+      "uid": "string",
+      "displayName": "string",
+      "grade": "string",
+      "institution": "string?",
+      "avatar": "string?",
+      "createdAt": "string",
+      "updatedAt": "string"
     }
   },
   "firestore": {
@@ -60,6 +69,10 @@
     "community_student_activities/{recordId}": {
       "schema": "StudentActivityRecord",
       "description": "Student extracurricular and achievement records."
+    },
+    "users/{uid}": {
+      "schema": "StudentProfile",
+      "description": "Optional Firebase-linked student profile document."
     },
     "test/connection": {
       "description": "Connectivity test document."

@@ -184,10 +184,35 @@ service cloud.firestore {
         ]
         && data.format in ['online', 'in_person', 'hybrid']
         && data.description is string && data.description.size() >= 5 && data.description.size() <= 1500
+        && (!('organizer' in data) || (data.organizer is string && data.organizer.size() <= 120))
+        && (!('activityDate' in data) || (data.activityDate is string && data.activityDate.size() <= 40))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 120))
+        && (!('roleOrPosition' in data) || (data.roleOrPosition is string && data.roleOrPosition.size() <= 120))
+        && (!('awardOrAchievement' in data) || (data.awardOrAchievement is string && data.awardOrAchievement.size() <= 160))
+        && (!('evidenceFileName' in data) || (data.evidenceFileName is string && data.evidenceFileName.size() <= 120))
+        && (!('evidenceMimeType' in data) || (data.evidenceMimeType is string && data.evidenceMimeType in ['image/png', 'image/jpeg', 'image/webp', 'application/pdf']))
+        && (!('publicDisplayName' in data) || (data.publicDisplayName is string && data.publicDisplayName.size() <= 60))
         && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 300 && data.evidenceUrl.matches('^https?://.+')))
         && (!('evidenceDataUrl' in data) || (data.evidenceDataUrl is string && data.evidenceDataUrl.size() <= 400000 && data.evidenceDataUrl.matches('^data:(image/(png|jpeg|webp)|application/pdf);base64,.+')))
         && data.shareConsent is bool
-        && data.shareStatus in ['private', 'pending_review', 'approved', 'rejected'];
+        && data.shareStatus in ['private', 'pending_review', 'approved', 'rejected']
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidStudySteps(steps) {
+      return steps is list
+        && steps.size() <= 10
+        && (steps.size() < 1 || (steps[0] is string && steps[0].size() <= 240))
+        && (steps.size() < 2 || (steps[1] is string && steps[1].size() <= 240))
+        && (steps.size() < 3 || (steps[2] is string && steps[2].size() <= 240))
+        && (steps.size() < 4 || (steps[3] is string && steps[3].size() <= 240))
+        && (steps.size() < 5 || (steps[4] is string && steps[4].size() <= 240))
+        && (steps.size() < 6 || (steps[5] is string && steps[5].size() <= 240))
+        && (steps.size() < 7 || (steps[6] is string && steps[6].size() <= 240))
+        && (steps.size() < 8 || (steps[7] is string && steps[7].size() <= 240))
+        && (steps.size() < 9 || (steps[8] is string && steps[8].size() <= 240))
+        && (steps.size() < 10 || (steps[9] is string && steps[9].size() <= 240));
     }
 
     function isValidStudyTask(data, taskId) {
@@ -214,7 +239,7 @@ service cloud.firestore {
         && (!('recommendedDate' in data) || (data.recommendedDate is string && data.recommendedDate.size() <= 20 && data.recommendedDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && data.estimatedMinutes is int && data.estimatedMinutes >= 5 && data.estimatedMinutes <= 360
         && (!('priority' in data) || data.priority in ['high', 'medium', 'low'])
-        && (!('steps' in data) || (data.steps is list && data.steps.size() <= 10 && (data.steps.size() == 0 || (data.steps[0] is string && data.steps[0].size() <= 240))))
+        && (!('steps' in data) || isValidStudySteps(data.steps))
         && data.published is bool
         && data.createdAt is string && data.createdAt.size() <= 40
         && data.updatedAt is string && data.updatedAt.size() <= 40
@@ -335,6 +360,7 @@ service cloud.firestore {
             isSignedIn()
             && resource.data.submittedByUid == request.auth.uid
             && request.resource.data.submittedByUid == resource.data.submittedByUid
+            && request.resource.data.createdAt == resource.data.createdAt
             && (
               (request.resource.data.shareConsent == false && request.resource.data.shareStatus == 'private')
               || (request.resource.data.shareConsent == true && request.resource.data.shareStatus == 'pending_review')
@@ -344,6 +370,33 @@ service cloud.firestore {
       allow delete: if isValidId(recordId) && (
         isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
       );
+    }
+
+    function isValidStudentProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'grade', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'grade', 'institution', 'avatar', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && data.grade is string && data.grade.size() <= 80
+        && (!('institution' in data) || (data.institution is string && data.institution.size() <= 120))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 60))
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    // Optional Firebase-linked Student Profile (users/{uid}) - strictly own-profile read/write
+    match /users/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && isValidStudentProfile(request.resource.data, uid);
+      allow update: if isSignedIn()
+        && request.auth.uid == uid
+        && isValidStudentProfile(request.resource.data, uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
     }
 
     // Admin-managed class-wise study tasks (students read published only; authorized admins write)

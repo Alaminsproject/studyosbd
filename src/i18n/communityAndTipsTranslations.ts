@@ -34,6 +34,20 @@ export interface CommunityTranslation {
   signOutBtn: string;
   signedInAs: string;
   adminVerifiedBadge: string;
+  profileModal: {
+    title: string;
+    sub: string;
+    displayNameLabel: string;
+    displayNamePlaceholder: string;
+    gradeLabel: string;
+    institutionLabel: string;
+    institutionPlaceholder: string;
+    avatarLabel: string;
+    saveBtn: string;
+    savedToast: string;
+    editProfileBtn: string;
+    profileCardTitle: string;
+  };
   tabs: {
     books: string;
     assistance: string;
@@ -588,6 +602,20 @@ export const COMMUNITY_TRANSLATIONS: { en: CommunityTranslation; bn: CommunityTr
     signOutBtn: 'Sign Out',
     signedInAs: 'Signed in:',
     adminVerifiedBadge: 'Authorized Admin',
+    profileModal: {
+      title: 'Student Profile Setup',
+      sub: 'Set up your optional Firebase-linked student profile. Existing offline progress and guest mode remain fully preserved.',
+      displayNameLabel: 'Display Name',
+      displayNamePlaceholder: 'Your name or nickname',
+      gradeLabel: 'Grade / Class Level',
+      institutionLabel: 'Institution / School / College (Optional)',
+      institutionPlaceholder: 'e.g., Chatkhil Govt. College',
+      avatarLabel: 'Avatar Symbol / Emoji',
+      saveBtn: 'Save Profile',
+      savedToast: 'Student profile saved successfully.',
+      editProfileBtn: 'Edit Student Profile',
+      profileCardTitle: 'My Student Profile',
+    },
     tabs: {
       books: 'Books',
       assistance: 'Aid & Donations',
@@ -960,6 +988,20 @@ export const COMMUNITY_TRANSLATIONS: { en: CommunityTranslation; bn: CommunityTr
     signOutBtn: 'সাইন আউট',
     signedInAs: 'লগইন:',
     adminVerifiedBadge: 'অনুমোদিত অ্যাডমিন',
+    profileModal: {
+      title: 'শিক্ষার্থী প্রোফাইল সেটআপ',
+      sub: 'আপনার ঐচ্ছিক Firebase-সংযুক্ত শিক্ষার্থী প্রোফাইল তৈরি করুন। আপনার বর্তমান অফলাইন অগ্রগতি ও গেস্ট মোড অক্ষুণ্ণ থাকবে।',
+      displayNameLabel: 'প্রদর্শিত নাম (Display Name)',
+      displayNamePlaceholder: 'আপনার নাম বা ডাকনাম',
+      gradeLabel: 'শ্রেণি / শিক্ষাস্তর',
+      institutionLabel: 'শিক্ষা প্রতিষ্ঠান / স্কুল / কলেজ (ঐচ্ছিক)',
+      institutionPlaceholder: 'যেমন: চাটখিল সরকারি কলেজ',
+      avatarLabel: 'প্রোফাইল প্রতীক / ইমোজি',
+      saveBtn: 'প্রোফাইল সংরক্ষণ করুন',
+      savedToast: 'শিক্ষার্থী প্রোফাইল সফলভাবে সংরক্ষিত হয়েছে।',
+      editProfileBtn: 'প্রোফাইল সম্পাদনা করুন',
+      profileCardTitle: 'আমার শিক্ষার্থী প্রোফাইল',
+    },
     tabs: {
       books: 'বই দান/আবেদন',
       assistance: 'সহায়তা ও অনুদান',
