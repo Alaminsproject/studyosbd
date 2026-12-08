@@ -81,6 +81,7 @@ export const CommunityAdminPanel = ({
   extracurricularOpportunities = [],
   sharedExtracurricularRecords = [],
   studyTasks = [],
+  adminErrors = [],
   onRefresh,
   notify,
   setIsKeyboardVisible,
@@ -98,6 +99,7 @@ export const CommunityAdminPanel = ({
   extracurricularOpportunities?: CommunityExtracurricularOpportunity[];
   sharedExtracurricularRecords?: StudentExtracurricularRecord[];
   studyTasks?: AdminStudyTask[];
+  adminErrors?: string[];
   onRefresh: () => Promise<void> | void;
   notify: (msg: string, type?: 'xp' | 'info' | 'success') => void;
   setIsKeyboardVisible?: (visible: boolean) => void;
@@ -105,6 +107,7 @@ export const CommunityAdminPanel = ({
   const { tr } = useLanguage();
   const [adminTab, setAdminTab] = useState<AdminSubTab>('inbox');
   const [statusFilter, setStatusFilter] = useState<CommunityStatus | 'All'>('All');
+  const [refreshing, setRefreshing] = useState(false);
 
   // Inbox item inline edit state
   const [revealedContacts, setRevealedContacts] = useState<Record<string, PrivateContactDetails | null>>({});
@@ -497,13 +500,36 @@ export const CommunityAdminPanel = ({
           </div>
           <button
             type="button"
-            onClick={() => onRefresh()}
-            className="p-2 glass rounded-xl text-cyan-300 border border-white/10 shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center"
+            disabled={refreshing}
+            onClick={async () => {
+              if (refreshing) return;
+              setRefreshing(true);
+              try {
+                await onRefresh();
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+            className="p-2 glass rounded-xl text-cyan-300 border border-white/10 shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center disabled:opacity-50"
             aria-label="Refresh"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className={cn('w-3.5 h-3.5', refreshing && 'animate-spin')} />
           </button>
         </div>
+
+        {adminErrors.length > 0 && (
+          <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-400/30 text-[11px] text-red-200 space-y-1">
+            <p className="font-bold flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 text-red-300 shrink-0" />
+              <span>Some admin queries failed (loaded sections remain visible):</span>
+            </p>
+            <ul className="list-disc pl-4 space-y-0.5 break-words text-[10px] text-red-200/90">
+              {adminErrors.map((err, idx) => (
+                <li key={idx}>{err}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {!isFirebaseReady && previewModeEnabled && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200">

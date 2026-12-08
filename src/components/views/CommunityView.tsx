@@ -29,6 +29,7 @@ import { CommunityExtracurricularSection } from '@/components/views/CommunityExt
 import { isFirebaseConfigured } from '@/lib/firebase';
 import {
   createCommunitySubmission,
+  extractSubmissionError,
   fetchAdminInboxData,
   fetchPublicCommunityFeed,
   fetchStudentProfile,
@@ -79,7 +80,7 @@ export const CommunityView = ({
   notify: (message: string, type?: 'xp' | 'info' | 'success') => void;
   setIsKeyboardVisible?: (visible: boolean) => void;
 }) => {
-  const { tr, formatMsg } = useLanguage();
+  const { tr, formatMsg, language } = useLanguage();
   const firebaseReady = isFirebaseConfigured();
 
   const [section, setSection] = useState<CommunitySectionTab>('books');
@@ -110,6 +111,8 @@ export const CommunityView = ({
   const [adminExtracurricular, setAdminExtracurricular] = useState<CommunityExtracurricularOpportunity[]>([]);
   const [adminSharedActivities, setAdminSharedActivities] = useState<StudentExtracurricularRecord[]>([]);
   const [adminStudyTasks, setAdminStudyTasks] = useState<AdminStudyTask[]>([]);
+  const [adminInboxErrors, setAdminInboxErrors] = useState<string[]>([]);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
 
   // Student profile states
   const [studentProfile, setStudentProfile] = useState<StudentProfileDoc | null>(null);
@@ -156,13 +159,15 @@ export const CommunityView = ({
     const unsub = subscribeAuthState(async user => {
       setAuthUser(user);
       if (user) {
-        const [adminFlag, profile] = await Promise.all([
+        const [adminRes, profileRes] = await Promise.allSettled([
           verifyIsFirebaseAdmin(user.uid),
           fetchStudentProfile(user.uid),
         ]);
+        const adminFlag = adminRes.status === 'fulfilled' ? adminRes.value : false;
+        const profile = profileRes.status === 'fulfilled' ? profileRes.value : null;
         setIsAdminUser(adminFlag);
         setStudentProfile(profile);
-        if (!profile) {
+        if (profileRes.status === 'fulfilled' && !profile) {
           setProfileDisplayName(user.displayName || '');
           setProfileGrade('SSC (Class 9-10)');
           setProfileInstitution('');
@@ -172,6 +177,7 @@ export const CommunityView = ({
       } else {
         setIsAdminUser(false);
         setStudentProfile(null);
+        setAdminInboxErrors([]);
       }
     });
     return unsub;
@@ -209,30 +215,55 @@ export const CommunityView = ({
     setMySubmissions(local.mySubmissions);
     setMyExtracurricularRecords(local.myExtracurricularRecords ?? []);
 
-    const feed = await fetchPublicCommunityFeed();
-    setPublicListings(feed.listings);
-    setOpportunities(feed.opportunities);
-    setVolunteerActivities(feed.volunteerActivities);
-    setHistoricalRecords(feed.historicalRecords);
-    setExtracurricularOpportunities(feed.extracurricularOpportunities);
-    setSharedExtracurricularRecords(feed.sharedExtracurricularRecords);
+    try {
+      const feed = await fetchPublicCommunityFeed();
+      setPublicListings(feed.listings);
+      setOpportunities(feed.opportunities);
+      setVolunteerActivities(feed.volunteerActivities);
+      setHistoricalRecords(feed.historicalRecords);
+      setExtracurricularOpportunities(feed.extracurricularOpportunities);
+      setSharedExtracurricularRecords(feed.sharedExtracurricularRecords);
+    } catch {
+      // Individual public feed queries degrade independently via Promise.allSettled
+    }
 
     if ((firebaseReady && authUser && isAdminUser) || (!firebaseReady && previewAdminSandbox)) {
-      try {
-        const [adminData, studyTasks] = await Promise.all([
-          fetchAdminInboxData(),
-          fetchAllStudyTasksAdmin(),
-        ]);
+      const [adminRes, tasksRes] = await Promise.allSettled([
+        fetchAdminInboxData(),
+        fetchAllStudyTasksAdmin(),
+      ]);
+
+      const nextErrors: string[] = [];
+
+      if (adminRes.status === 'fulfilled') {
+        const adminData = adminRes.value;
         setAdminSubmissions(adminData.submissions);
         setAdminOpportunities(adminData.opportunities);
         setAdminVolunteers(adminData.volunteerActivities);
         setAdminHistory(adminData.historicalRecords);
         setAdminExtracurricular(adminData.extracurricularOpportunities);
         setAdminSharedActivities(adminData.sharedExtracurricularRecords);
-        setAdminStudyTasks(studyTasks);
-      } catch {
-        // Admin fetch denied or offline
+        for (const qErr of adminData.queryErrors) {
+          const detail = [qErr.errorCode, qErr.errorMessage].filter(Boolean).join(': ');
+          nextErrors.push(`${qErr.collection}: ${detail || 'Query failed'}`);
+        }
+      } else {
+        const details = extractSubmissionError(adminRes.reason);
+        const detail = [details.errorCode, details.errorMessage].filter(Boolean).join(': ');
+        nextErrors.push(`Admin inbox: ${detail || 'Failed to load'}`);
       }
+
+      if (tasksRes.status === 'fulfilled') {
+        setAdminStudyTasks(tasksRes.value);
+      } else {
+        const details = extractSubmissionError(tasksRes.reason);
+        const detail = [details.errorCode, details.errorMessage].filter(Boolean).join(': ');
+        nextErrors.push(`study_tasks: ${detail || 'Failed to load'}`);
+      }
+
+      setAdminInboxErrors(nextErrors);
+    } else {
+      setAdminInboxErrors([]);
     }
   }, [firebaseReady, authUser, isAdminUser, previewAdminSandbox]);
 
@@ -262,8 +293,41 @@ export const CommunityView = ({
     setFormOpenedAtMs(Date.now());
   };
 
+  const formatSyncErrorMessage = (errorCode?: string, errorMessage?: string): string => {
+    const code = (errorCode || '').toLowerCase();
+    const detail = [errorCode, errorMessage].filter(Boolean).join(': ');
+    if (code === 'permission-denied' || code === 'unauthenticated') {
+      const base =
+        language === 'bn'
+          ? 'ডিভাইসে সংরক্ষিত হয়েছে, কিন্তু Firebase অনুমতি না থাকায় সার্ভারে জমা হয়নি।'
+          : 'Saved on device, but Firebase rejected permission to submit.';
+      return detail ? `${base} (${detail})` : base;
+    }
+    if (code === 'failed-precondition') {
+      const base =
+        language === 'bn'
+          ? 'ডিভাইসে সংরক্ষিত হয়েছে, কিন্তু Firebase কনফিগারেশন বা ইনডেক্স অসম্পূর্ণ।'
+          : 'Saved on device, but Firebase configuration or index is incomplete.';
+      return detail ? `${base} (${detail})` : base;
+    }
+    if (code === 'firebase_not_configured' || errorMessage === 'FIREBASE_NOT_CONFIGURED') {
+      return tr.community.form.savedLocalOnlyToast;
+    }
+    if (code === 'deadline-exceeded' || code === 'unavailable' || code === 'offline') {
+      return detail
+        ? `${tr.community.form.savedRetryFailedToast} (${detail})`
+        : tr.community.form.savedRetryFailedToast;
+    }
+    const base =
+      language === 'bn'
+        ? 'ডিভাইসে সংরক্ষিত হয়েছে, কিন্তু Firebase-এ সংরক্ষণ ব্যর্থ হয়েছে।'
+        : 'Saved on device, but saving to Firebase failed.';
+    return detail ? `${base} (${detail})` : base;
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const payload = {
       type: activeFormType,
       title,
@@ -312,27 +376,34 @@ export const CommunityView = ({
       if (result.syncState === 'synced') notify(tr.community.form.savedSyncedToast, 'success');
       else if (result.syncState === 'queued_offline') notify(tr.community.form.savedOfflineToast, 'info');
       else if (result.syncState === 'failed_retry') {
-        const errTag = [result.errorCode, result.errorMessage].filter(Boolean).join(': ');
-        notify(
-          errTag ? `${tr.community.form.savedRetryFailedToast} (${errTag})` : tr.community.form.savedRetryFailedToast,
-          'info'
-        );
+        notify(formatSyncErrorMessage(result.errorCode, result.errorMessage), 'info');
       } else notify(tr.community.form.savedLocalOnlyToast, 'info');
+    } catch (err) {
+      const details = extractSubmissionError(err);
+      notify(formatSyncErrorMessage(details.errorCode, details.errorMessage), 'info');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleRetryOutbox = async (submissionId: string) => {
-    const res = await retryQueuedSubmission(submissionId);
-    await refreshAll();
-    if (res.ok) notify(tr.community.form.savedSyncedToast, 'success');
-    else {
-      const errTag = [res.errorCode, res.errorMessage].filter(Boolean).join(': ');
-      notify(
-        errTag ? `${tr.community.form.savedRetryFailedToast} (${errTag})` : tr.community.form.savedRetryFailedToast,
-        'info'
-      );
+    if (retryingId) return;
+    setRetryingId(submissionId);
+    try {
+      const res = await retryQueuedSubmission(submissionId);
+      await refreshAll();
+      if (res.ok) {
+        notify(tr.community.form.savedSyncedToast, 'success');
+      } else if (res.syncState === 'queued_offline') {
+        notify(tr.community.form.savedOfflineToast, 'info');
+      } else {
+        notify(formatSyncErrorMessage(res.errorCode, res.errorMessage), 'info');
+      }
+    } catch (err) {
+      const details = extractSubmissionError(err);
+      notify(formatSyncErrorMessage(details.errorCode, details.errorMessage), 'info');
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -1044,6 +1115,11 @@ export const CommunityView = ({
                   {sub.matchedSummary && (
                     <p className="text-[11px] text-emerald-300">{sub.matchedSummary}</p>
                   )}
+                  {sub.syncState === 'failed_retry' && (sub.lastErrorCode || sub.lastErrorMessage) && (
+                    <p className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-400/25 rounded-lg px-2.5 py-1.5 break-words">
+                      {[sub.lastErrorCode, sub.lastErrorMessage].filter(Boolean).join(': ')}
+                    </p>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                     <span className="text-[10px] text-gray-400">
                       {syncLabel} • {tr.community.publicBoard.privateContactStoredNote}
@@ -1051,10 +1127,16 @@ export const CommunityView = ({
                     {firebaseReady && (sub.syncState === 'queued_offline' || sub.syncState === 'failed_retry') && (
                       <button
                         type="button"
+                        disabled={retryingId === sub.id}
                         onClick={() => handleRetryOutbox(sub.id)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 glass border border-cyan-400/35 rounded-lg text-[10px] font-bold text-cyan-300"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 glass border border-cyan-400/35 rounded-lg text-[10px] font-bold text-cyan-300 disabled:opacity-50"
                       >
-                        <RefreshCw className="w-3 h-3" /> {tr.community.publicBoard.retrySyncBtn}
+                        <RefreshCw className={cn('w-3 h-3', retryingId === sub.id && 'animate-spin')} />
+                        {retryingId === sub.id
+                          ? language === 'bn'
+                            ? 'চেষ্টা করা হচ্ছে...'
+                            : 'Retrying...'
+                          : tr.community.publicBoard.retrySyncBtn}
                       </button>
                     )}
                   </div>
@@ -1081,6 +1163,7 @@ export const CommunityView = ({
           extracurricularOpportunities={adminExtracurricular}
           sharedExtracurricularRecords={adminSharedActivities}
           studyTasks={adminStudyTasks}
+          adminErrors={adminInboxErrors}
           onRefresh={refreshAll}
           notify={notify}
           setIsKeyboardVisible={setIsKeyboardVisible}

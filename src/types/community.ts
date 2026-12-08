@@ -61,6 +61,8 @@ export interface CommunitySubmission {
   /** Stored only in private/contact on Firestore and local device outbox — never shown in public listings */
   privateContact?: PrivateContactDetails;
   syncState?: 'synced' | 'queued_offline' | 'failed_retry' | 'local_only';
+  lastErrorCode?: string;
+  lastErrorMessage?: string;
   createdAt: string;
   updatedAt: string;
 }

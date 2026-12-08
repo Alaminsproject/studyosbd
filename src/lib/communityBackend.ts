@@ -269,11 +269,37 @@ export async function verifyIsFirebaseAdmin(uid?: string | null): Promise<boolea
   const services = getFirebaseServices();
   if (!services) return false;
   try {
-    const snap = await getDoc(doc(services.db, 'community_admins', uid));
+    const snap = await withTimeout(
+      getDoc(doc(services.db, 'community_admins', uid)),
+      FIRESTORE_OP_TIMEOUT_MS,
+      'community_admins check timed out'
+    );
     return snap.exists() && snap.data()?.active === true;
   } catch {
     return false;
   }
+}
+
+const FIRESTORE_OP_TIMEOUT_MS = 15_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      const err = new Error(message) as Error & { code?: string };
+      err.code = 'deadline-exceeded';
+      reject(err);
+    }, ms);
+    promise.then(
+      val => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      err => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 async function writeSubmissionToFirestore(
@@ -316,13 +342,17 @@ async function writeSubmissionToFirestore(
   batch.set(subRef, subDoc);
   batch.set(contactRef, contactDoc);
   try {
-    await batch.commit();
+    await withTimeout(
+      batch.commit(),
+      FIRESTORE_OP_TIMEOUT_MS,
+      'Firestore write timed out after 15s'
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `community_submissions/${submission.id}`);
   }
 }
 
-function extractSubmissionError(err: unknown): { errorCode?: string; errorMessage?: string } {
+export function extractSubmissionError(err: unknown): { errorCode?: string; errorMessage?: string } {
   if (err instanceof Error) {
     try {
       const parsed = JSON.parse(err.message) as { code?: unknown; error?: unknown };
@@ -426,6 +456,8 @@ export async function createCommunitySubmission(
   const savedSubmission: CommunitySubmission = {
     ...baseSubmission,
     syncState,
+    ...(errorCode ? { lastErrorCode: errorCode } : {}),
+    ...(errorMessage ? { lastErrorMessage: errorMessage } : {}),
   };
 
   const nextTimestamps = [nowMs, ...store.submissionTimestamps.filter(ts => nowMs - ts < 3_600_000)].slice(0, 20);
@@ -451,28 +483,46 @@ export async function retryQueuedSubmission(
   errorMessage?: string;
 }> {
   if (!isFirebaseConfigured()) {
-    return { ok: false, syncState: 'local_only' };
+    return { ok: false, syncState: 'local_only', errorCode: 'FIREBASE_NOT_CONFIGURED' };
   }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { ok: false, syncState: 'queued_offline' };
+    return { ok: false, syncState: 'queued_offline', errorCode: 'offline' };
   }
 
   const store = loadLocalCommunityStore();
   const target = store.mySubmissions.find(s => s.id === submissionId);
   if (!target || !target.privateContact) {
-    return { ok: false, syncState: 'failed_retry' };
+    return {
+      ok: false,
+      syncState: 'failed_retry',
+      errorCode: 'missing-local-contact',
+      errorMessage: 'Saved submission contact details were missing on this device.',
+    };
   }
 
   try {
     await writeSubmissionToFirestore(target, target.privateContact);
-    const updated = store.mySubmissions.map(s =>
-      s.id === submissionId ? { ...s, syncState: 'synced' as const } : s
-    );
+    const updated = store.mySubmissions.map(s => {
+      if (s.id !== submissionId) return s;
+      const { lastErrorCode: _c, lastErrorMessage: _m, ...rest } = s;
+      return { ...rest, syncState: 'synced' as const };
+    });
     saveLocalCommunityStore({ ...store, mySubmissions: updated });
     return { ok: true, syncState: 'synced' };
   } catch (err) {
     const details = extractSubmissionError(err);
     console.error('[StudyOS] retryQueuedSubmission failed:', details);
+    const updated = store.mySubmissions.map(s =>
+      s.id === submissionId
+        ? {
+            ...s,
+            syncState: 'failed_retry' as const,
+            lastErrorCode: details.errorCode,
+            lastErrorMessage: details.errorMessage,
+          }
+        : s
+    );
+    saveLocalCommunityStore({ ...store, mySubmissions: updated });
     return { ok: false, syncState: 'failed_retry', ...details };
   }
 }
@@ -503,8 +553,28 @@ export async function fetchPublicCommunityFeed(): Promise<{
     };
   }
 
-  try {
-    const [listingsSnap, oppsSnap, volSnap, histSnap, extraOppSnap, sharedActivitySnap] = await Promise.all([
+  const sortByCreatedDesc = <T extends { createdAt?: string }>(items: T[]): T[] =>
+    [...items].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+  const runPublishedFallback = async <T extends { createdAt?: string }>(
+    colName: string,
+    indexedPromise: Promise<T[]>,
+    fallbackQuery: () => Promise<T[]>
+  ): Promise<T[]> => {
+    try {
+      return await withTimeout(indexedPromise, FIRESTORE_OP_TIMEOUT_MS, `${colName} query timed out`);
+    } catch (err) {
+      const details = extractSubmissionError(err);
+      if (details.errorCode === 'failed-precondition') {
+        return await withTimeout(fallbackQuery(), FIRESTORE_OP_TIMEOUT_MS, `${colName} fallback query timed out`);
+      }
+      throw err;
+    }
+  };
+
+  const results = await Promise.allSettled([
+    runPublishedFallback(
+      'community_public_listings',
       getDocs(
         query(
           collection(services.db, 'community_public_listings'),
@@ -512,7 +582,14 @@ export async function fetchPublicCommunityFeed(): Promise<{
           orderBy('createdAt', 'desc'),
           limit(50)
         )
-      ),
+      ).then(s => s.docs.map(d => d.data() as CommunityPublicListing)),
+      () =>
+        getDocs(
+          query(collection(services.db, 'community_public_listings'), where('published', '==', true), limit(50))
+        ).then(s => sortByCreatedDesc(s.docs.map(d => d.data() as CommunityPublicListing)))
+    ),
+    runPublishedFallback(
+      'community_opportunities',
       getDocs(
         query(
           collection(services.db, 'community_opportunities'),
@@ -520,7 +597,14 @@ export async function fetchPublicCommunityFeed(): Promise<{
           orderBy('createdAt', 'desc'),
           limit(50)
         )
-      ),
+      ).then(s => s.docs.map(d => d.data() as CommunityOpportunity)),
+      () =>
+        getDocs(
+          query(collection(services.db, 'community_opportunities'), where('published', '==', true), limit(50))
+        ).then(s => sortByCreatedDesc(s.docs.map(d => d.data() as CommunityOpportunity)))
+    ),
+    runPublishedFallback(
+      'community_volunteer_activities',
       getDocs(
         query(
           collection(services.db, 'community_volunteer_activities'),
@@ -528,7 +612,14 @@ export async function fetchPublicCommunityFeed(): Promise<{
           orderBy('createdAt', 'desc'),
           limit(50)
         )
-      ),
+      ).then(s => s.docs.map(d => d.data() as CommunityVolunteerActivity)),
+      () =>
+        getDocs(
+          query(collection(services.db, 'community_volunteer_activities'), where('published', '==', true), limit(50))
+        ).then(s => sortByCreatedDesc(s.docs.map(d => d.data() as CommunityVolunteerActivity)))
+    ),
+    runPublishedFallback(
+      'community_historical_records',
       getDocs(
         query(
           collection(services.db, 'community_historical_records'),
@@ -536,7 +627,14 @@ export async function fetchPublicCommunityFeed(): Promise<{
           orderBy('createdAt', 'desc'),
           limit(50)
         )
-      ),
+      ).then(s => s.docs.map(d => d.data() as CommunityHistoricalRecord)),
+      () =>
+        getDocs(
+          query(collection(services.db, 'community_historical_records'), where('published', '==', true), limit(50))
+        ).then(s => sortByCreatedDesc(s.docs.map(d => d.data() as CommunityHistoricalRecord)))
+    ),
+    runPublishedFallback(
+      'community_extracurricular_opportunities',
       getDocs(
         query(
           collection(services.db, 'community_extracurricular_opportunities'),
@@ -544,7 +642,18 @@ export async function fetchPublicCommunityFeed(): Promise<{
           orderBy('createdAt', 'desc'),
           limit(50)
         )
-      ),
+      ).then(s => s.docs.map(d => d.data() as CommunityExtracurricularOpportunity)),
+      () =>
+        getDocs(
+          query(
+            collection(services.db, 'community_extracurricular_opportunities'),
+            where('published', '==', true),
+            limit(50)
+          )
+        ).then(s => sortByCreatedDesc(s.docs.map(d => d.data() as CommunityExtracurricularOpportunity)))
+    ),
+    runPublishedFallback(
+      'community_student_activities',
       getDocs(
         query(
           collection(services.db, 'community_student_activities'),
@@ -553,31 +662,45 @@ export async function fetchPublicCommunityFeed(): Promise<{
           orderBy('createdAt', 'desc'),
           limit(50)
         )
+      ).then(s =>
+        s.docs
+          .map(d => d.data() as StudentExtracurricularRecord)
+          .filter(r => r.shareConsent === true && r.shareStatus === 'approved')
       ),
-    ]);
+      () =>
+        getDocs(
+          query(
+            collection(services.db, 'community_student_activities'),
+            where('shareConsent', '==', true),
+            where('shareStatus', '==', 'approved'),
+            limit(50)
+          )
+        ).then(s =>
+          sortByCreatedDesc(
+            s.docs
+              .map(d => d.data() as StudentExtracurricularRecord)
+              .filter(r => r.shareConsent === true && r.shareStatus === 'approved')
+          )
+        )
+    ),
+  ]);
 
-    return {
-      source: 'firebase',
-      listings: listingsSnap.docs.map(d => d.data() as CommunityPublicListing),
-      opportunities: oppsSnap.docs.map(d => d.data() as CommunityOpportunity),
-      volunteerActivities: volSnap.docs.map(d => d.data() as CommunityVolunteerActivity),
-      historicalRecords: histSnap.docs.map(d => d.data() as CommunityHistoricalRecord),
-      extracurricularOpportunities: extraOppSnap.docs.map(d => d.data() as CommunityExtracurricularOpportunity),
-      sharedExtracurricularRecords: sharedActivitySnap.docs
-        .map(d => d.data() as StudentExtracurricularRecord)
-        .filter(r => r.shareConsent === true && r.shareStatus === 'approved'),
-    };
-  } catch {
-    return {
-      source: 'offline_empty',
-      listings: [],
-      opportunities: [],
-      volunteerActivities: [],
-      historicalRecords: [],
-      extracurricularOpportunities: [],
-      sharedExtracurricularRecords: [],
-    };
-  }
+  const anyFulfilled = results.some(r => r.status === 'fulfilled');
+  return {
+    source: anyFulfilled ? 'firebase' : 'offline_empty',
+    listings: results[0].status === 'fulfilled' ? results[0].value : [],
+    opportunities: results[1].status === 'fulfilled' ? results[1].value : [],
+    volunteerActivities: results[2].status === 'fulfilled' ? results[2].value : [],
+    historicalRecords: results[3].status === 'fulfilled' ? results[3].value : [],
+    extracurricularOpportunities: results[4].status === 'fulfilled' ? results[4].value : [],
+    sharedExtracurricularRecords: results[5].status === 'fulfilled' ? results[5].value : [],
+  };
+}
+
+export interface AdminQueryError {
+  collection: string;
+  errorCode?: string;
+  errorMessage?: string;
 }
 
 export async function fetchAdminInboxData(): Promise<{
@@ -588,6 +711,7 @@ export async function fetchAdminInboxData(): Promise<{
   historicalRecords: CommunityHistoricalRecord[];
   extracurricularOpportunities: CommunityExtracurricularOpportunity[];
   sharedExtracurricularRecords: StudentExtracurricularRecord[];
+  queryErrors: AdminQueryError[];
 }> {
   const services = getFirebaseServices();
   if (!services) {
@@ -602,43 +726,135 @@ export async function fetchAdminInboxData(): Promise<{
       sharedExtracurricularRecords: (local.previewSharedExtracurricularRecords ?? []).filter(
         r => r.shareConsent === true
       ),
+      queryErrors: [],
     };
   }
 
-  try {
-    const [subSnap, listSnap, oppSnap, volSnap, histSnap, extraOppSnap, sharedActivitySnap] = await Promise.all([
-      getDocs(query(collection(services.db, 'community_submissions'), orderBy('createdAt', 'desc'), limit(100))),
-      getDocs(query(collection(services.db, 'community_public_listings'), orderBy('createdAt', 'desc'), limit(100))),
-      getDocs(query(collection(services.db, 'community_opportunities'), orderBy('createdAt', 'desc'), limit(100))),
-      getDocs(query(collection(services.db, 'community_volunteer_activities'), orderBy('createdAt', 'desc'), limit(100))),
-      getDocs(query(collection(services.db, 'community_historical_records'), orderBy('createdAt', 'desc'), limit(100))),
+  const sortByCreatedDesc = <T extends { createdAt?: string }>(items: T[]): T[] =>
+    [...items].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+  const fetchSharedActivitiesResilient = async (): Promise<StudentExtracurricularRecord[]> => {
+    try {
+      const snap = await withTimeout(
+        getDocs(
+          query(
+            collection(services.db, 'community_student_activities'),
+            where('shareConsent', '==', true),
+            orderBy('createdAt', 'desc'),
+            limit(100)
+          )
+        ),
+        FIRESTORE_OP_TIMEOUT_MS,
+        'community_student_activities query timed out'
+      );
+      return snap.docs
+        .map(d => d.data() as StudentExtracurricularRecord)
+        .filter(r => r.shareConsent === true);
+    } catch (err) {
+      const details = extractSubmissionError(err);
+      if (details.errorCode === 'failed-precondition') {
+        const snap = await withTimeout(
+          getDocs(
+            query(
+              collection(services.db, 'community_student_activities'),
+              where('shareConsent', '==', true),
+              limit(100)
+            )
+          ),
+          FIRESTORE_OP_TIMEOUT_MS,
+          'community_student_activities fallback query timed out'
+        );
+        return sortByCreatedDesc(
+          snap.docs
+            .map(d => d.data() as StudentExtracurricularRecord)
+            .filter(r => r.shareConsent === true)
+        );
+      }
+      throw err;
+    }
+  };
+
+  const collectionNames = [
+    'community_submissions',
+    'community_public_listings',
+    'community_opportunities',
+    'community_volunteer_activities',
+    'community_historical_records',
+    'community_extracurricular_opportunities',
+    'community_student_activities',
+  ] as const;
+
+  const settled = await Promise.allSettled([
+    withTimeout(
+      getDocs(query(collection(services.db, 'community_submissions'), orderBy('createdAt', 'desc'), limit(100))).then(
+        s => s.docs.map(d => d.data() as CommunitySubmission)
+      ),
+      FIRESTORE_OP_TIMEOUT_MS,
+      'community_submissions query timed out'
+    ),
+    withTimeout(
+      getDocs(query(collection(services.db, 'community_public_listings'), orderBy('createdAt', 'desc'), limit(100))).then(
+        s => s.docs.map(d => d.data() as CommunityPublicListing)
+      ),
+      FIRESTORE_OP_TIMEOUT_MS,
+      'community_public_listings query timed out'
+    ),
+    withTimeout(
+      getDocs(query(collection(services.db, 'community_opportunities'), orderBy('createdAt', 'desc'), limit(100))).then(
+        s => s.docs.map(d => d.data() as CommunityOpportunity)
+      ),
+      FIRESTORE_OP_TIMEOUT_MS,
+      'community_opportunities query timed out'
+    ),
+    withTimeout(
+      getDocs(
+        query(collection(services.db, 'community_volunteer_activities'), orderBy('createdAt', 'desc'), limit(100))
+      ).then(s => s.docs.map(d => d.data() as CommunityVolunteerActivity)),
+      FIRESTORE_OP_TIMEOUT_MS,
+      'community_volunteer_activities query timed out'
+    ),
+    withTimeout(
+      getDocs(
+        query(collection(services.db, 'community_historical_records'), orderBy('createdAt', 'desc'), limit(100))
+      ).then(s => s.docs.map(d => d.data() as CommunityHistoricalRecord)),
+      FIRESTORE_OP_TIMEOUT_MS,
+      'community_historical_records query timed out'
+    ),
+    withTimeout(
       getDocs(
         query(collection(services.db, 'community_extracurricular_opportunities'), orderBy('createdAt', 'desc'), limit(100))
-      ),
-      getDocs(
-        query(
-          collection(services.db, 'community_student_activities'),
-          where('shareConsent', '==', true),
-          orderBy('createdAt', 'desc'),
-          limit(100)
-        )
-      ),
-    ]);
+      ).then(s => s.docs.map(d => d.data() as CommunityExtracurricularOpportunity)),
+      FIRESTORE_OP_TIMEOUT_MS,
+      'community_extracurricular_opportunities query timed out'
+    ),
+    fetchSharedActivitiesResilient(),
+  ]);
 
-    return {
-      submissions: subSnap.docs.map(d => d.data() as CommunitySubmission),
-      listings: listSnap.docs.map(d => d.data() as CommunityPublicListing),
-      opportunities: oppSnap.docs.map(d => d.data() as CommunityOpportunity),
-      volunteerActivities: volSnap.docs.map(d => d.data() as CommunityVolunteerActivity),
-      historicalRecords: histSnap.docs.map(d => d.data() as CommunityHistoricalRecord),
-      extracurricularOpportunities: extraOppSnap.docs.map(d => d.data() as CommunityExtracurricularOpportunity),
-      sharedExtracurricularRecords: sharedActivitySnap.docs
-        .map(d => d.data() as StudentExtracurricularRecord)
-        .filter(r => r.shareConsent === true),
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'community_submissions');
-  }
+  const queryErrors: AdminQueryError[] = [];
+  settled.forEach((res, idx) => {
+    if (res.status === 'rejected') {
+      const details = extractSubmissionError(res.reason);
+      console.error(`[StudyOS] fetchAdminInboxData (${collectionNames[idx]}) failed:`, details);
+      queryErrors.push({
+        collection: collectionNames[idx],
+        errorCode: details.errorCode,
+        errorMessage: details.errorMessage,
+      });
+    }
+  });
+
+  return {
+    submissions: settled[0].status === 'fulfilled' ? (settled[0].value as CommunitySubmission[]) : [],
+    listings: settled[1].status === 'fulfilled' ? (settled[1].value as CommunityPublicListing[]) : [],
+    opportunities: settled[2].status === 'fulfilled' ? (settled[2].value as CommunityOpportunity[]) : [],
+    volunteerActivities: settled[3].status === 'fulfilled' ? (settled[3].value as CommunityVolunteerActivity[]) : [],
+    historicalRecords: settled[4].status === 'fulfilled' ? (settled[4].value as CommunityHistoricalRecord[]) : [],
+    extracurricularOpportunities:
+      settled[5].status === 'fulfilled' ? (settled[5].value as CommunityExtracurricularOpportunity[]) : [],
+    sharedExtracurricularRecords:
+      settled[6].status === 'fulfilled' ? (settled[6].value as StudentExtracurricularRecord[]) : [],
+    queryErrors,
+  };
 }
 
 export async function fetchSubmissionPrivateContact(submissionId: string): Promise<PrivateContactDetails | null> {
