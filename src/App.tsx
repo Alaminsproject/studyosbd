@@ -169,13 +169,8 @@ export default function App() {
     return () => window.removeEventListener('resize', updateHeight);
   }, []);
 
-  // Verify Firestore reachability once on startup only if Firebase env vars are configured
+  // Verify Firestore reachability once on startup when Firebase is configured
   useEffect(() => {
-    const hasEnv =
-      Boolean(import.meta.env?.VITE_FIREBASE_API_KEY) &&
-      Boolean(import.meta.env?.VITE_FIREBASE_PROJECT_ID) &&
-      Boolean(import.meta.env?.VITE_FIREBASE_APP_ID);
-    if (!hasEnv) return;
     import('@/lib/firebase')
       .then(mod => {
         if (mod.isFirebaseConfigured()) {

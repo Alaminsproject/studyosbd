@@ -1,6 +1,7 @@
 import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
 import { Auth, getAuth } from 'firebase/auth';
 import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 export enum OperationType {
   CREATE = 'create',
@@ -36,14 +37,24 @@ export interface FirebaseServices {
 
 const metaEnv = (typeof import.meta !== 'undefined' ? (import.meta as { env?: Record<string, string | undefined> }).env : undefined) ?? {};
 
+const appletCfg = (firebaseAppletConfig ?? {}) as {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  firestoreDatabaseId?: string;
+};
+
 const envConfig = {
-  apiKey: (metaEnv.VITE_FIREBASE_API_KEY ?? '').trim(),
-  authDomain: (metaEnv.VITE_FIREBASE_AUTH_DOMAIN ?? '').trim(),
-  projectId: (metaEnv.VITE_FIREBASE_PROJECT_ID ?? '').trim(),
-  storageBucket: (metaEnv.VITE_FIREBASE_STORAGE_BUCKET ?? '').trim(),
-  messagingSenderId: (metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '').trim(),
-  appId: (metaEnv.VITE_FIREBASE_APP_ID ?? '').trim(),
-  databaseId: (metaEnv.VITE_FIREBASE_DATABASE_ID ?? '').trim(),
+  apiKey: (metaEnv.VITE_FIREBASE_API_KEY?.trim() || appletCfg.apiKey?.trim() || ''),
+  authDomain: (metaEnv.VITE_FIREBASE_AUTH_DOMAIN?.trim() || appletCfg.authDomain?.trim() || ''),
+  projectId: (metaEnv.VITE_FIREBASE_PROJECT_ID?.trim() || appletCfg.projectId?.trim() || ''),
+  storageBucket: (metaEnv.VITE_FIREBASE_STORAGE_BUCKET?.trim() || appletCfg.storageBucket?.trim() || ''),
+  messagingSenderId: (metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || appletCfg.messagingSenderId?.trim() || ''),
+  appId: (metaEnv.VITE_FIREBASE_APP_ID?.trim() || appletCfg.appId?.trim() || ''),
+  databaseId: (metaEnv.VITE_FIREBASE_DATABASE_ID?.trim() || appletCfg.firestoreDatabaseId?.trim() || ''),
 };
 
 export function isFirebaseConfigured(): boolean {
@@ -51,6 +62,7 @@ export function isFirebaseConfigured(): boolean {
     envConfig.apiKey &&
       envConfig.authDomain &&
       envConfig.projectId &&
+      envConfig.projectId !== 'remixed-project-id' &&
       envConfig.appId
   );
 }
@@ -106,6 +118,7 @@ export function handleFirestoreError(
     operationType,
     path,
   };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
