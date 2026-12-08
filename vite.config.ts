@@ -2,11 +2,61 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, Plugin } from 'vite';
+
+function netlifyFunctionsDevPlugin(): Plugin {
+  return {
+    name: 'studyos-netlify-functions-dev',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/.netlify/functions/notify-request', async (req, res) => {
+        try {
+          const chunks: Uint8Array[] = [];
+          for await (const chunk of req) {
+            chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+          }
+          const rawBody = Buffer.concat(chunks);
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(req.headers)) {
+            if (typeof v === 'string') headers.set(k, v);
+            else if (Array.isArray(v)) headers.set(k, v.join(', '));
+          }
+          const method = req.method || 'GET';
+          const request = new Request('http://localhost/.netlify/functions/notify-request', {
+            method,
+            headers,
+            body: method === 'GET' || method === 'HEAD' || method === 'OPTIONS' ? undefined : rawBody,
+          });
+          const mod = (await server.ssrLoadModule('/netlify/functions/notify-request.ts')) as {
+            default: (r: Request) => Promise<Response>;
+          };
+          const fnRes = await mod.default(request);
+          res.statusCode = fnRes.status;
+          fnRes.headers.forEach((value, key) => {
+            res.setHeader(key, value);
+          });
+          const text = await fnRes.text();
+          res.end(text);
+        } catch (err) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              ok: false,
+              errorCode: 'DEV_FUNCTION_ERROR',
+              error: err instanceof Error ? err.message : 'Dev function invocation failed',
+            })
+          );
+        }
+      });
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
     plugins: [
+      netlifyFunctionsDevPlugin(),
       react(),
       tailwindcss(),
       VitePWA({
@@ -57,6 +107,7 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallback: 'index.html',
+          navigateFallbackDenylist: [/^\/\.netlify\//],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {

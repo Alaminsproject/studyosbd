@@ -1,6 +1,6 @@
 import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
 import { Auth, getAuth } from 'firebase/auth';
-import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, Firestore, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 export enum OperationType {
@@ -48,14 +48,18 @@ const appletCfg = (firebaseAppletConfig ?? {}) as {
   firestoreDatabaseId?: string;
 };
 
+const viteProjectId = metaEnv.VITE_FIREBASE_PROJECT_ID?.trim() || '';
+const appletProjectId = appletCfg.projectId?.trim() || '';
+const usingExternalProjectEnv = Boolean(viteProjectId && viteProjectId !== appletProjectId);
+
 const envConfig = {
-  apiKey: (metaEnv.VITE_FIREBASE_API_KEY?.trim() || appletCfg.apiKey?.trim() || ''),
-  authDomain: (metaEnv.VITE_FIREBASE_AUTH_DOMAIN?.trim() || appletCfg.authDomain?.trim() || ''),
-  projectId: (metaEnv.VITE_FIREBASE_PROJECT_ID?.trim() || appletCfg.projectId?.trim() || ''),
-  storageBucket: (metaEnv.VITE_FIREBASE_STORAGE_BUCKET?.trim() || appletCfg.storageBucket?.trim() || ''),
-  messagingSenderId: (metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || appletCfg.messagingSenderId?.trim() || ''),
-  appId: (metaEnv.VITE_FIREBASE_APP_ID?.trim() || appletCfg.appId?.trim() || ''),
-  databaseId: (metaEnv.VITE_FIREBASE_DATABASE_ID?.trim() || appletCfg.firestoreDatabaseId?.trim() || ''),
+  apiKey: (metaEnv.VITE_FIREBASE_API_KEY?.trim() || (usingExternalProjectEnv ? '' : appletCfg.apiKey?.trim()) || ''),
+  authDomain: (metaEnv.VITE_FIREBASE_AUTH_DOMAIN?.trim() || (usingExternalProjectEnv ? '' : appletCfg.authDomain?.trim()) || ''),
+  projectId: (viteProjectId || appletProjectId || ''),
+  storageBucket: (metaEnv.VITE_FIREBASE_STORAGE_BUCKET?.trim() || (usingExternalProjectEnv ? '' : appletCfg.storageBucket?.trim()) || ''),
+  messagingSenderId: (metaEnv.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || (usingExternalProjectEnv ? '' : appletCfg.messagingSenderId?.trim()) || ''),
+  appId: (metaEnv.VITE_FIREBASE_APP_ID?.trim() || (usingExternalProjectEnv ? '' : appletCfg.appId?.trim()) || ''),
+  databaseId: (metaEnv.VITE_FIREBASE_DATABASE_ID?.trim() || (usingExternalProjectEnv ? '' : appletCfg.firestoreDatabaseId?.trim()) || ''),
 };
 
 export function isFirebaseConfigured(): boolean {
@@ -66,6 +70,18 @@ export function isFirebaseConfigured(): boolean {
       envConfig.projectId !== 'remixed-project-id' &&
       envConfig.appId
   );
+}
+
+export function getFirebaseConfigValues(): {
+  apiKey: string;
+  projectId: string;
+  databaseId: string;
+} {
+  return {
+    apiKey: envConfig.apiKey,
+    projectId: envConfig.projectId,
+    databaseId: envConfig.databaseId,
+  };
 }
 
 let cachedServices: FirebaseServices | null = null;
@@ -89,7 +105,19 @@ export function getFirebaseServices(): FirebaseServices | null {
 
   const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
   const auth = getAuth(app);
-  const db = envConfig.databaseId ? getFirestore(app, envConfig.databaseId) : getFirestore(app);
+  let db: Firestore;
+  try {
+    db = initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 10 },
+      },
+      envConfig.databaseId || undefined
+    );
+  } catch {
+    db = envConfig.databaseId ? getFirestore(app, envConfig.databaseId) : getFirestore(app);
+  }
 
   cachedServices = { app, auth, db };
   return cachedServices;

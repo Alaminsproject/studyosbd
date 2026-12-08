@@ -4,6 +4,7 @@ import {
   Calendar,
   CheckCircle2,
   Compass,
+  Copy,
   Download,
   Edit3,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   Filter,
   Globe,
   Lock,
+  Mail,
   MapPin,
   Plus,
   RefreshCw,
@@ -35,6 +37,9 @@ import {
   StudentExtracurricularRecord,
 } from '@/types/community';
 import {
+  ADMIN_MAILTO_EMAIL,
+  buildCommunityMailtoData,
+  buildExtracurricularMailtoData,
   deleteStudentExtracurricularRecord,
   MAX_EVIDENCE_FILE_BYTES,
   retryQueuedExtracurricularRecord,
@@ -56,6 +61,8 @@ export const CommunityExtracurricularSection = ({
   firebaseReady,
   isOnline,
   currentUid,
+  submitterName,
+  submitterEmail,
   onRefresh,
   notify,
   setIsKeyboardVisible,
@@ -66,6 +73,8 @@ export const CommunityExtracurricularSection = ({
   firebaseReady: boolean;
   isOnline: boolean;
   currentUid?: string | null;
+  submitterName?: string;
+  submitterEmail?: string;
   onRefresh: () => Promise<void> | void;
   notify: (msg: string, type?: 'xp' | 'info' | 'success') => void;
   setIsKeyboardVisible?: (visible: boolean) => void;
@@ -104,6 +113,13 @@ export const CommunityExtracurricularSection = ({
   const [publicDisplayName, setPublicDisplayName] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [lastSavedMailto, setLastSavedMailto] = useState<{
+    message: string;
+    href: string;
+    gmailWebHref: string;
+    subject: string;
+    body: string;
+  } | null>(null);
   const [previewAttachment, setPreviewAttachment] = useState<{
     fileName: string;
     mimeType: string;
@@ -232,6 +248,8 @@ export const CommunityExtracurricularSection = ({
           evidenceDataUrl,
           shareConsent,
           publicDisplayName,
+          submitterName,
+          submitterEmail,
         },
         currentUid,
         isOnline
@@ -248,13 +266,37 @@ export const CommunityExtracurricularSection = ({
       }
 
       const wasConsented = shareConsent;
+      const savedMailto = res.record
+        ? buildExtracurricularMailtoData(res.record, { submitterName, submitterEmail })
+        : null;
       resetActivityForm();
       setIsKeyboardVisible?.(false);
       await onRefresh();
-      notify(
-        wasConsented ? ec.myActivities.savedConsentPendingToast : ec.myActivities.savedPrivateToast,
-        'success'
-      );
+      let statusMsg = ec.myActivities.savedPrivateToast;
+      if (!wasConsented) {
+        notify(ec.myActivities.savedPrivateToast, 'success');
+      } else if (res.emailNotificationState === 'sent') {
+        statusMsg =
+          language === 'bn'
+            ? `${ec.myActivities.savedConsentPendingToast} (studyosbd@gmail.com-এ পাঠানো হয়েছে)`
+            : `${ec.myActivities.savedConsentPendingToast} (Emailed to studyosbd@gmail.com)`;
+        notify(statusMsg, 'success');
+      } else if (res.emailNotificationState === 'failed') {
+        statusMsg =
+          language === 'bn'
+            ? 'সংরক্ষিত হয়েছে। নিচের Mail বাটন দিয়ে studyosbd@gmail.com-এ পাঠাতে পারবেন।'
+            : 'Saved. You can send via the Mail button below to studyosbd@gmail.com.';
+        notify(statusMsg, 'info');
+      } else {
+        statusMsg = ec.myActivities.savedConsentPendingToast;
+        notify(statusMsg, 'success');
+      }
+      if (savedMailto) {
+        setLastSavedMailto({
+          message: statusMsg,
+          ...savedMailto,
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -291,10 +333,13 @@ export const CommunityExtracurricularSection = ({
   };
 
   const handleRetryRecordSync = async (recordId: string) => {
-    const res = await retryQueuedExtracurricularRecord(recordId);
+    const res = await retryQueuedExtracurricularRecord(recordId, {
+      submitterName,
+      submitterEmail,
+    });
     await onRefresh();
     if (res.ok) notify(ec.myActivities.savedConsentPendingToast, 'success');
-    else notify(tr.community.form.savedRetryFailedToast, 'info');
+    else notify(res.emailNotificationError || tr.community.form.savedRetryFailedToast, 'info');
   };
 
   return (
@@ -848,7 +893,85 @@ export const CommunityExtracurricularSection = ({
               >
                 {editingId ? ec.myActivities.updateBtn : ec.myActivities.saveBtn}
               </button>
+
+              {title.trim().length >= 2 && description.trim().length >= 5 && (
+                <a
+                  href={
+                    buildCommunityMailtoData({
+                      submissionId: editingId || 'draft_preview',
+                      type: 'extracurricular_share',
+                      title,
+                      description,
+                      classLevelOrCategory: `${oppType} / ${category}`,
+                      districtOrArea: location,
+                      contactName: publicDisplayName || submitterName || 'Student',
+                      email: submitterEmail,
+                      preferredContactMethod: submitterEmail ? 'email' : 'other',
+                      organizer,
+                      activityDate,
+                      format,
+                      roleOrPosition,
+                      awardOrAchievement,
+                      evidenceUrl,
+                    }).href
+                  }
+                  className="w-full py-2.5 px-3 glass border border-emerald-400/35 text-emerald-300 font-bold text-[11px] rounded-xl flex items-center justify-center gap-1.5 min-h-[42px]"
+                >
+                  <Mail className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {language === 'bn'
+                      ? `সরাসরি Mail অ্যাপ দিয়ে ${ADMIN_MAILTO_EMAIL}-এ পাঠান`
+                      : `Send directly via Email App (${ADMIN_MAILTO_EMAIL})`}
+                  </span>
+                </a>
+              )}
             </form>
+
+            {lastSavedMailto && (
+              <div className="p-3.5 rounded-xl border bg-emerald-500/15 border-emerald-400/35 text-emerald-100 text-[11px] space-y-2.5">
+                <p className="leading-relaxed break-words font-semibold">{lastSavedMailto.message}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={lastSavedMailto.gmailWebHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 neon-bg-cyan text-black rounded-xl text-[11px] font-black shadow-sm"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>{language === 'bn' ? 'Gmail Web-এ খুলুন' : 'Open Gmail Web'}</span>
+                  </a>
+                  <a
+                    href={lastSavedMailto.href}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 glass border border-emerald-400/35 text-emerald-200 rounded-xl text-[11px] font-bold"
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span>{language === 'bn' ? 'Mail অ্যাপ খুলুন' : 'Open Mail App'}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const text = `To: ${ADMIN_MAILTO_EMAIL}\nSubject: ${lastSavedMailto.subject}\n\n${lastSavedMailto.body}`;
+                      navigator.clipboard?.writeText(text).then(
+                        () =>
+                          notify(
+                            language === 'bn' ? 'ফরম্যাট করা টেক্সট কপি হয়েছে।' : 'Formatted email text copied.',
+                            'success'
+                          ),
+                        () =>
+                          notify(
+                            language === 'bn' ? 'কপি করা যায়নি।' : 'Unable to copy text.',
+                            'info'
+                          )
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl glass border border-white/20 text-[10px] font-bold text-white"
+                  >
+                    <Copy className="w-3 h-3 shrink-0" />
+                    <span>{language === 'bn' ? 'টেক্সট কপি' : 'Copy Email'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </GlassCard>
 
           {/* Student's Saved Records List */}
@@ -924,7 +1047,21 @@ export const CommunityExtracurricularSection = ({
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={buildExtracurricularMailtoData(rec, { submitterName, submitterEmail }).gmailWebHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 neon-bg-cyan text-black rounded-lg text-[10px] font-black"
+                      >
+                        <ExternalLink className="w-3 h-3" /> {language === 'bn' ? 'Gmail Web' : 'Gmail Web'}
+                      </a>
+                      <a
+                        href={buildExtracurricularMailtoData(rec, { submitterName, submitterEmail }).href}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 glass border border-emerald-400/35 rounded-lg text-[10px] font-bold text-emerald-300"
+                      >
+                        <Mail className="w-3 h-3" /> {language === 'bn' ? 'Mail অ্যাপ' : 'Mail App'}
+                      </a>
                       <button
                         type="button"
                         onClick={() => handleEditRecord(rec)}

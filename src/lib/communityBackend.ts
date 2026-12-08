@@ -20,6 +20,7 @@ import {
   User,
 } from 'firebase/auth';
 import {
+  getFirebaseConfigValues,
   getFirebaseServices,
   handleFirestoreError,
   isFirebaseConfigured,
@@ -48,9 +49,9 @@ import {
 import { StudentProfileDoc } from '@/types';
 
 export const COMMUNITY_STORAGE_KEY = 'studyos_community_v1';
-const COOLDOWN_MS = 45_000;
-const HOURLY_MAX_SUBMISSIONS = 6;
-const MIN_HUMAN_FORM_MS = 1_500;
+const COOLDOWN_MS = 15_000;
+const HOURLY_MAX_SUBMISSIONS = 10;
+const MIN_HUMAN_FORM_MS = 800;
 
 export const MAX_EVIDENCE_FILE_BYTES = 250 * 1024;
 export const MAX_EVIDENCE_DATA_URL_LENGTH = 400_000;
@@ -280,7 +281,7 @@ export async function verifyIsFirebaseAdmin(uid?: string | null): Promise<boolea
   }
 }
 
-const FIRESTORE_OP_TIMEOUT_MS = 15_000;
+const FIRESTORE_OP_TIMEOUT_MS = 20_000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -300,6 +301,123 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
       }
     );
   });
+}
+
+const FIRESTORE_SDK_WRITE_TIMEOUT_MS = 8_000;
+const FIRESTORE_REST_TIMEOUT_MS = 8_000;
+
+function mapRestStatusToFirebaseCode(status?: string): string {
+  switch ((status || '').toUpperCase()) {
+    case 'PERMISSION_DENIED':
+      return 'permission-denied';
+    case 'UNAUTHENTICATED':
+      return 'unauthenticated';
+    case 'ALREADY_EXISTS':
+      return 'already-exists';
+    case 'FAILED_PRECONDITION':
+      return 'failed-precondition';
+    case 'INVALID_ARGUMENT':
+      return 'invalid-argument';
+    case 'RESOURCE_EXHAUSTED':
+      return 'resource-exhausted';
+    case 'DEADLINE_EXCEEDED':
+      return 'deadline-exceeded';
+    case 'UNAVAILABLE':
+      return 'unavailable';
+    default:
+      return 'unknown';
+  }
+}
+
+function toFirestoreRestFields(obj: Record<string, unknown>): Record<string, { stringValue: string }> {
+  const fields: Record<string, { stringValue: string }> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'string') {
+      fields[k] = { stringValue: v };
+    }
+  }
+  return fields;
+}
+
+async function commitSubmissionViaRest(
+  submissionId: string,
+  subDoc: Record<string, unknown>,
+  contactDoc: Record<string, unknown>
+): Promise<void> {
+  const { apiKey, projectId, databaseId } = getFirebaseConfigValues();
+  const services = getFirebaseServices();
+  if (!apiKey || !projectId || !services) {
+    throw new Error('FIREBASE_NOT_CONFIGURED');
+  }
+
+  const dbName = databaseId || '(default)';
+  const docBase = `projects/${projectId}/databases/${dbName}/documents`;
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(dbName)}/documents:commit?key=${encodeURIComponent(apiKey)}`;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (services.auth.currentUser) {
+    try {
+      const token = await services.auth.currentUser.getIdToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch {
+      // Proceed without token if unavailable
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), FIRESTORE_REST_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers,
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: `${docBase}/community_submissions/${submissionId}`,
+              fields: toFirestoreRestFields(subDoc),
+            },
+            currentDocument: { exists: false },
+          },
+          {
+            update: {
+              name: `${docBase}/community_submissions/${submissionId}/private/contact`,
+              fields: toFirestoreRestFields(contactDoc),
+            },
+            currentDocument: { exists: false },
+          },
+        ],
+      }),
+    });
+
+    if (res.ok) {
+      return;
+    }
+
+    const json = (await res.json().catch(() => null)) as {
+      error?: { status?: string; message?: string };
+    } | null;
+    const err = new Error(json?.error?.message || `Firestore REST commit failed (HTTP ${res.status})`) as Error & {
+      code?: string;
+    };
+    err.code = mapRestStatusToFirebaseCode(json?.error?.status);
+    throw err;
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      const timeoutErr = new Error('Firestore REST write timed out after 8s') as Error & { code?: string };
+      timeoutErr.code = 'deadline-exceeded';
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 async function writeSubmissionToFirestore(
@@ -344,11 +462,20 @@ async function writeSubmissionToFirestore(
   try {
     await withTimeout(
       batch.commit(),
-      FIRESTORE_OP_TIMEOUT_MS,
-      'Firestore write timed out after 15s'
+      FIRESTORE_SDK_WRITE_TIMEOUT_MS,
+      'Firestore SDK write timed out'
     );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `community_submissions/${submission.id}`);
+  } catch (sdkError) {
+    const sdkCode = extractSubmissionError(sdkError).errorCode;
+    if (sdkCode === 'deadline-exceeded' || sdkCode === 'unavailable') {
+      try {
+        await commitSubmissionViaRest(submission.id, subDoc, contactDoc);
+        return;
+      } catch (restError) {
+        handleFirestoreError(restError, OperationType.WRITE, `community_submissions/${submission.id}`);
+      }
+    }
+    handleFirestoreError(sdkError, OperationType.WRITE, `community_submissions/${submission.id}`);
   }
 }
 
@@ -374,6 +501,437 @@ export function extractSubmissionError(err: unknown): { errorCode?: string; erro
   return { errorMessage: String(err) };
 }
 
+const EMAIL_NOTIFY_TIMEOUT_MS = 10_000;
+const LOCAL_NOTIFY_ENDPOINT = '/.netlify/functions/notify-request';
+const NETLIFY_NOTIFY_FALLBACK_URL = 'https://studyosbd.netlify.app/.netlify/functions/notify-request';
+
+function isNetlifyHostedOrigin(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'studyosbd.netlify.app' || window.location.hostname.endsWith('.netlify.app'))
+  );
+}
+
+export type EmailNotificationFormType =
+  | CommunitySubmissionType
+  | 'extracurricular_share'
+  | 'support_feedback'
+  | 'support_aid';
+
+export interface FormEmailPayload {
+  submissionId: string;
+  type: EmailNotificationFormType;
+  title: string;
+  description: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  preferredContactMethod?: PreferredContactMethod;
+  classLevelOrCategory?: string;
+  subjectOrItem?: string;
+  quantityLabel?: string;
+  districtOrArea?: string;
+  submitterType?: 'guest' | 'authenticated';
+  createdAt?: string;
+  organizer?: string;
+  activityDate?: string;
+  format?: string;
+  roleOrPosition?: string;
+  awardOrAchievement?: string;
+  evidenceUrl?: string;
+  sourceForm?: string;
+}
+
+export function isEmailNotifiableType(_type: CommunitySubmissionType): boolean {
+  return true;
+}
+
+async function postNotifyEndpoint(
+  endpointUrl: string,
+  payload: FormEmailPayload
+): Promise<{ ok: boolean; errorCode?: string; errorMessage?: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), EMAIL_NOTIFY_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(endpointUrl, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      const isHtmlOrMissing = res.status === 404 || contentType.toLowerCase().includes('text/html');
+      return {
+        ok: false,
+        errorCode: isHtmlOrMissing ? 'EMAIL_ENDPOINT_UNAVAILABLE' : 'EMAIL_INVALID_RESPONSE',
+        errorMessage: isHtmlOrMissing
+          ? 'Email notification endpoint is unavailable in this environment.'
+          : `Unexpected non-JSON response (HTTP ${res.status}).`,
+      };
+    }
+
+    const data = (await res.json().catch(() => null)) as {
+      ok?: unknown;
+      providerMessageId?: unknown;
+      deduplicated?: unknown;
+      errorCode?: unknown;
+      error?: unknown;
+    } | null;
+
+    if (
+      res.ok &&
+      data &&
+      data.ok === true &&
+      (typeof data.providerMessageId === 'string' || data.deduplicated === true)
+    ) {
+      return { ok: true };
+    }
+
+    return {
+      ok: false,
+      errorCode: typeof data?.errorCode === 'string' ? data.errorCode : `HTTP_${res.status}`,
+      errorMessage:
+        typeof data?.error === 'string' && data.error
+          ? data.error
+          : `Email endpoint returned HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      errorCode: isAbort ? 'EMAIL_TIMEOUT' : 'EMAIL_NETWORK_ERROR',
+      errorMessage: isAbort
+        ? 'Email notification timed out.'
+        : err instanceof Error
+        ? err.message
+        : 'Unable to reach email notification service.',
+    };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function sendFormEmailNotification(
+  payload: FormEmailPayload
+): Promise<{ ok: boolean; errorCode?: string; errorMessage?: string }> {
+  if (isNetlifyHostedOrigin()) {
+    return postNotifyEndpoint(LOCAL_NOTIFY_ENDPOINT, payload);
+  }
+
+  const remoteRes = await postNotifyEndpoint(NETLIFY_NOTIFY_FALLBACK_URL, payload);
+  if (remoteRes.ok) {
+    return remoteRes;
+  }
+
+  if (
+    remoteRes.errorCode === 'EMAIL_NETWORK_ERROR' ||
+    remoteRes.errorCode === 'EMAIL_ENDPOINT_UNAVAILABLE' ||
+    remoteRes.errorCode === 'EMAIL_INVALID_RESPONSE'
+  ) {
+    const localRes = await postNotifyEndpoint(LOCAL_NOTIFY_ENDPOINT, payload);
+    if (localRes.ok) {
+      return localRes;
+    }
+    if (
+      localRes.errorCode === 'EMAIL_NOT_CONFIGURED' ||
+      localRes.errorCode === 'EMAIL_ENDPOINT_UNAVAILABLE' ||
+      localRes.errorCode === 'EMAIL_INVALID_RESPONSE'
+    ) {
+      return {
+        ok: false,
+        errorCode: 'EMAIL_ENDPOINT_UNAVAILABLE',
+        errorMessage:
+          'Deploy to studyosbd.netlify.app with RESEND_API_KEY configured in Netlify to deliver emails.',
+      };
+    }
+    return localRes;
+  }
+
+  return remoteRes;
+}
+
+export const ADMIN_MAILTO_EMAIL = 'studyosbd@gmail.com';
+
+const MAILTO_TYPE_METADATA: Record<
+  EmailNotificationFormType,
+  { subjectLabel: string; displayLabel: string }
+> = {
+  book_request: {
+    subjectLabel: 'Book Request',
+    displayLabel: 'Book Request (বইয়ের অনুরোধ)',
+  },
+  book_donation: {
+    subjectLabel: 'Book Donation',
+    displayLabel: 'Book Donation (বই দান)',
+  },
+  other_donation: {
+    subjectLabel: 'Donation Request / Offer',
+    displayLabel: 'Other Donation (অন্যান্য অনুদান)',
+  },
+  educational_assistance: {
+    subjectLabel: 'Educational Assistance',
+    displayLabel: 'Educational Assistance (শিক্ষা সহায়তা)',
+  },
+  volunteer_join: {
+    subjectLabel: 'Volunteer Application',
+    displayLabel: 'Volunteer Application (স্বেচ্ছাসেবক আবেদন)',
+  },
+  extracurricular_share: {
+    subjectLabel: 'Extracurricular Activity',
+    displayLabel: 'Extracurricular Activity (সহশিক্ষা কার্যক্রম)',
+  },
+  support_feedback: {
+    subjectLabel: 'Feedback',
+    displayLabel: 'Student Feedback (মতামত)',
+  },
+  support_aid: {
+    subjectLabel: 'Student Support',
+    displayLabel: 'Student Support Request (সহায়তা অনুরোধ)',
+  },
+};
+
+function cleanMailtoLineValue(value?: string): string | undefined {
+  if (!value) return undefined;
+  const cleaned = value.replace(/\r?\n+/g, ' ').trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function formatReadableTimestamp(iso?: string): string {
+  const date = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(date.getTime())) return iso || new Date().toISOString();
+  try {
+    return date.toLocaleString('en-GB', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return date.toISOString();
+  }
+}
+
+export interface FormattedEmailLinks {
+  href: string;
+  gmailWebHref: string;
+  subject: string;
+  body: string;
+}
+
+export function buildCommunityMailtoData(payload: FormEmailPayload): FormattedEmailLinks {
+  const meta = MAILTO_TYPE_METADATA[payload.type] ?? {
+    subjectLabel: 'Community Request',
+    displayLabel: payload.type,
+  };
+  const safeTitle = cleanMailtoLineValue(payload.title) || 'Untitled Request';
+  const shortTitle = safeTitle.length > 55 ? `${safeTitle.slice(0, 52)}...` : safeTitle;
+  const subject = `[StudyOS] ${meta.subjectLabel}: ${shortTitle}`;
+
+  const detailPairs: Array<[string, string | undefined]> = [
+    ['Title', safeTitle],
+    ['Class / Category', cleanMailtoLineValue(payload.classLevelOrCategory)],
+    ['Book / Item', cleanMailtoLineValue(payload.subjectOrItem)],
+    ['Quantity', cleanMailtoLineValue(payload.quantityLabel)],
+    ['District / Area', cleanMailtoLineValue(payload.districtOrArea)],
+    ['Organizer', cleanMailtoLineValue(payload.organizer)],
+    ['Activity Date', cleanMailtoLineValue(payload.activityDate)],
+    ['Format', cleanMailtoLineValue(payload.format)],
+    ['Role / Position', cleanMailtoLineValue(payload.roleOrPosition)],
+    ['Award / Result', cleanMailtoLineValue(payload.awardOrAchievement)],
+    ['Evidence URL', cleanMailtoLineValue(payload.evidenceUrl)],
+  ];
+
+  const contactPairs: Array<[string, string | undefined]> = [
+    ['Name', cleanMailtoLineValue(payload.contactName)],
+    ['Preferred Way', cleanMailtoLineValue(payload.preferredContactMethod)],
+    ['Phone', cleanMailtoLineValue(payload.phone)],
+    ['Email', cleanMailtoLineValue(payload.email)],
+    ['Address', cleanMailtoLineValue(payload.address)],
+  ];
+
+  const formatRows = (rows: Array<[string, string | undefined]>) =>
+    rows
+      .filter(([, val]) => Boolean(val))
+      .map(([label, val]) => `${label.padEnd(16, ' ')}: ${val}`);
+
+  const rawDesc = (payload.description || '').trim();
+  const safeDesc = rawDesc.length > 750 ? `${rawDesc.slice(0, 747)}...` : rawDesc;
+
+  const lines: string[] = [
+    'StudyOS Community Request',
+    '========================================',
+    `Request Type    : ${meta.displayLabel}`,
+    `Submission ID   : ${payload.submissionId}`,
+    `Submitted At    : ${formatReadableTimestamp(payload.createdAt)}`,
+    '',
+    '--- Request Details ---',
+    ...formatRows(detailPairs),
+  ];
+
+  if (safeDesc) {
+    lines.push('', 'Description:', safeDesc);
+  }
+
+  const formattedContact = formatRows(contactPairs);
+  if (formattedContact.length > 0) {
+    lines.push('', '--- Contact Information ---', ...formattedContact);
+  }
+
+  lines.push('========================================', 'Sent via StudyOS Community');
+
+  const body = lines.join('\r\n');
+  const encodedSub = encodeURIComponent(subject);
+  const encodedBody = encodeURIComponent(body);
+  const href = `mailto:${ADMIN_MAILTO_EMAIL}?subject=${encodedSub}&body=${encodedBody}`;
+  const gmailWebHref = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+    ADMIN_MAILTO_EMAIL
+  )}&su=${encodedSub}&body=${encodedBody}`;
+  return { href, gmailWebHref, subject, body };
+}
+
+export function buildSubmissionMailtoData(submission: CommunitySubmission): FormattedEmailLinks {
+  return buildCommunityMailtoData({
+    submissionId: submission.id,
+    type: submission.type,
+    title: submission.title,
+    description: submission.description,
+    classLevelOrCategory: submission.classLevelOrCategory,
+    subjectOrItem: submission.subjectOrItem,
+    quantityLabel: submission.quantityLabel,
+    districtOrArea: submission.districtOrArea,
+    contactName: submission.privateContact?.contactName,
+    phone: submission.privateContact?.phone,
+    email: submission.privateContact?.email,
+    address: submission.privateContact?.address,
+    preferredContactMethod: submission.privateContact?.preferredContactMethod,
+    submitterType: submission.submitterType,
+    createdAt: submission.createdAt,
+  });
+}
+
+export function buildExtracurricularMailtoData(
+  record: StudentExtracurricularRecord,
+  submitterInfo?: { submitterName?: string; submitterEmail?: string }
+): FormattedEmailLinks {
+  return buildCommunityMailtoData({
+    submissionId: record.id,
+    type: 'extracurricular_share',
+    title: record.title,
+    description: record.description,
+    classLevelOrCategory: `${record.opportunityType} / ${record.category}`,
+    districtOrArea: record.location,
+    contactName: record.publicDisplayName || submitterInfo?.submitterName || 'Student',
+    email: submitterInfo?.submitterEmail,
+    preferredContactMethod: submitterInfo?.submitterEmail ? 'email' : 'other',
+    createdAt: record.createdAt,
+    organizer: record.organizer,
+    activityDate: record.activityDate,
+    format: record.format,
+    roleOrPosition: record.roleOrPosition,
+    awardOrAchievement: record.awardOrAchievement,
+    evidenceUrl: record.evidenceUrl,
+  });
+}
+
+export function saveCommunitySubmissionInstant(
+  payload: NewSubmissionPayload,
+  currentUid?: string | null
+): {
+  ok: boolean;
+  submission?: CommunitySubmission;
+  emailLinks?: FormattedEmailLinks;
+} {
+  if (payload.honeypot.trim().length > 0) {
+    return { ok: false };
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const id = createSafeId('sub');
+  const contact: PrivateContactDetails = {
+    contactName: payload.contactName.trim().slice(0, 100),
+    phone: payload.phone?.trim().slice(0, 40) || undefined,
+    email: payload.email?.trim().slice(0, 120) || undefined,
+    address: payload.address?.trim().slice(0, 240) || undefined,
+    preferredContactMethod: payload.preferredContactMethod,
+  };
+
+  const savedSubmission: CommunitySubmission = {
+    id,
+    type: payload.type,
+    title: payload.title.trim().slice(0, 140),
+    description: payload.description.trim().slice(0, 1500),
+    classLevelOrCategory: payload.classLevelOrCategory?.trim().slice(0, 80) || undefined,
+    subjectOrItem: payload.subjectOrItem?.trim().slice(0, 120) || undefined,
+    quantityLabel: payload.quantityLabel?.trim().slice(0, 60) || undefined,
+    districtOrArea: payload.districtOrArea?.trim().slice(0, 100) || undefined,
+    status: 'Pending',
+    submitterType: currentUid ? 'authenticated' : 'guest',
+    submittedByUid: currentUid || undefined,
+    privateContact: contact,
+    syncState: 'local_only',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const store = loadLocalCommunityStore();
+  const nextTimestamps = [nowMs, ...store.submissionTimestamps.filter(ts => nowMs - ts < 3_600_000)].slice(0, 20);
+  saveLocalCommunityStore({
+    ...store,
+    mySubmissions: [savedSubmission, ...store.mySubmissions].slice(0, 50),
+    submissionTimestamps: nextTimestamps,
+  });
+
+  return {
+    ok: true,
+    submission: savedSubmission,
+    emailLinks: buildSubmissionMailtoData(savedSubmission),
+  };
+}
+
+export function deleteLocalCommunitySubmission(submissionId: string): void {
+  const store = loadLocalCommunityStore();
+  saveLocalCommunityStore({
+    ...store,
+    mySubmissions: store.mySubmissions.filter(s => s.id !== submissionId),
+  });
+}
+
+async function sendRequestEmailNotification(
+  submission: CommunitySubmission,
+  contact: PrivateContactDetails
+): Promise<{ ok: boolean; errorCode?: string; errorMessage?: string }> {
+  if (!isEmailNotifiableType(submission.type)) {
+    return { ok: true };
+  }
+
+  return sendFormEmailNotification({
+    submissionId: submission.id,
+    type: submission.type,
+    title: submission.title,
+    description: submission.description,
+    classLevelOrCategory: submission.classLevelOrCategory,
+    subjectOrItem: submission.subjectOrItem,
+    quantityLabel: submission.quantityLabel,
+    districtOrArea: submission.districtOrArea,
+    contactName: contact.contactName,
+    phone: contact.phone,
+    email: contact.email,
+    address: contact.address,
+    preferredContactMethod: contact.preferredContactMethod,
+    submitterType: submission.submitterType,
+    createdAt: submission.createdAt,
+    sourceForm: 'StudyOS Community Request Form',
+  });
+}
+
 export async function createCommunitySubmission(
   payload: NewSubmissionPayload,
   currentUid?: string | null,
@@ -386,6 +944,9 @@ export async function createCommunitySubmission(
   syncState: 'synced' | 'queued_offline' | 'failed_retry' | 'local_only';
   errorCode?: string;
   errorMessage?: string;
+  emailNotificationState?: 'sent' | 'failed' | 'not_applicable';
+  emailNotificationCode?: string;
+  emailNotificationError?: string;
 }> {
   const store = loadLocalCommunityStore();
   const nowMs = Date.now();
@@ -435,6 +996,11 @@ export async function createCommunitySubmission(
   let syncState: CommunitySubmission['syncState'] = 'local_only';
   let errorCode: string | undefined;
   let errorMessage: string | undefined;
+  let emailNotificationState: CommunitySubmission['emailNotificationState'] = isEmailNotifiableType(baseSubmission.type)
+    ? undefined
+    : 'not_applicable';
+  let emailNotificationCode: string | undefined;
+  let emailNotificationError: string | undefined;
 
   if (!isFirebaseConfigured()) {
     syncState = 'local_only';
@@ -449,7 +1015,28 @@ export async function createCommunitySubmission(
       const details = extractSubmissionError(err);
       errorCode = details.errorCode;
       errorMessage = details.errorMessage;
-      console.error('[StudyOS] createCommunitySubmission failed:', details);
+      console.warn('[StudyOS] createCommunitySubmission fallback to outbox:', details);
+    }
+  }
+
+  if (isOnline && isEmailNotifiableType(baseSubmission.type)) {
+    const emailRes = await sendRequestEmailNotification(baseSubmission, contact);
+    if (emailRes.ok) {
+      emailNotificationState = 'sent';
+    } else {
+      emailNotificationState = 'failed';
+      emailNotificationCode = emailRes.errorCode;
+      emailNotificationError = [emailRes.errorCode, emailRes.errorMessage].filter(Boolean).join(': ');
+      if (
+        emailRes.errorCode === 'EMAIL_NOT_CONFIGURED' ||
+        emailRes.errorCode === 'EMAIL_ENDPOINT_UNAVAILABLE' ||
+        emailRes.errorCode === 'EMAIL_INVALID_RESPONSE' ||
+        emailRes.errorCode === 'EMAIL_NETWORK_ERROR'
+      ) {
+        console.warn('[StudyOS] Admin email notification unavailable:', emailRes.errorMessage);
+      } else {
+        console.error('[StudyOS] Admin email notification failed:', emailRes);
+      }
     }
   }
 
@@ -458,6 +1045,8 @@ export async function createCommunitySubmission(
     syncState,
     ...(errorCode ? { lastErrorCode: errorCode } : {}),
     ...(errorMessage ? { lastErrorMessage: errorMessage } : {}),
+    ...(emailNotificationState ? { emailNotificationState } : {}),
+    ...(emailNotificationError ? { emailNotificationError } : {}),
   };
 
   const nextTimestamps = [nowMs, ...store.submissionTimestamps.filter(ts => nowMs - ts < 3_600_000)].slice(0, 20);
@@ -471,7 +1060,16 @@ export async function createCommunitySubmission(
   };
   saveLocalCommunityStore(nextStore);
 
-  return { ok: true, submission: savedSubmission, syncState, errorCode, errorMessage };
+  return {
+    ok: true,
+    submission: savedSubmission,
+    syncState,
+    errorCode,
+    errorMessage,
+    emailNotificationState,
+    emailNotificationCode,
+    emailNotificationError,
+  };
 }
 
 export async function retryQueuedSubmission(
@@ -481,10 +1079,10 @@ export async function retryQueuedSubmission(
   syncState: CommunitySubmission['syncState'];
   errorCode?: string;
   errorMessage?: string;
+  emailNotificationState?: 'sent' | 'failed' | 'not_applicable';
+  emailNotificationCode?: string;
+  emailNotificationError?: string;
 }> {
-  if (!isFirebaseConfigured()) {
-    return { ok: false, syncState: 'local_only', errorCode: 'FIREBASE_NOT_CONFIGURED' };
-  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { ok: false, syncState: 'queued_offline', errorCode: 'offline' };
   }
@@ -500,31 +1098,114 @@ export async function retryQueuedSubmission(
     };
   }
 
-  try {
-    await writeSubmissionToFirestore(target, target.privateContact);
-    const updated = store.mySubmissions.map(s => {
-      if (s.id !== submissionId) return s;
-      const { lastErrorCode: _c, lastErrorMessage: _m, ...rest } = s;
-      return { ...rest, syncState: 'synced' as const };
-    });
-    saveLocalCommunityStore({ ...store, mySubmissions: updated });
-    return { ok: true, syncState: 'synced' };
-  } catch (err) {
-    const details = extractSubmissionError(err);
-    console.error('[StudyOS] retryQueuedSubmission failed:', details);
-    const updated = store.mySubmissions.map(s =>
-      s.id === submissionId
-        ? {
-            ...s,
-            syncState: 'failed_retry' as const,
-            lastErrorCode: details.errorCode,
-            lastErrorMessage: details.errorMessage,
-          }
-        : s
-    );
-    saveLocalCommunityStore({ ...store, mySubmissions: updated });
-    return { ok: false, syncState: 'failed_retry', ...details };
+  const firebaseConfigured = isFirebaseConfigured();
+  let nextSyncState: CommunitySubmission['syncState'] = target.syncState ?? 'local_only';
+  let firestoreErrorCode: string | undefined;
+  let firestoreErrorMessage: string | undefined;
+
+  if (!firebaseConfigured) {
+    nextSyncState = 'local_only';
+  } else if (target.syncState !== 'synced') {
+    try {
+      await writeSubmissionToFirestore(target, target.privateContact);
+      nextSyncState = 'synced';
+    } catch (err) {
+      const details = extractSubmissionError(err);
+      console.warn('[StudyOS] retryQueuedSubmission fallback to outbox:', details);
+      nextSyncState = 'failed_retry';
+      firestoreErrorCode = details.errorCode;
+      firestoreErrorMessage = details.errorMessage;
+    }
+  } else {
+    nextSyncState = 'synced';
   }
+
+  let nextEmailState: CommunitySubmission['emailNotificationState'] = isEmailNotifiableType(target.type)
+    ? target.emailNotificationState === 'sent'
+      ? 'sent'
+      : undefined
+    : 'not_applicable';
+  let nextEmailCode: string | undefined;
+  let nextEmailError: string | undefined;
+
+  if (isEmailNotifiableType(target.type) && target.emailNotificationState !== 'sent') {
+    const emailRes = await sendRequestEmailNotification(target, target.privateContact);
+    if (emailRes.ok) {
+      nextEmailState = 'sent';
+    } else {
+      nextEmailState = 'failed';
+      nextEmailCode = emailRes.errorCode;
+      nextEmailError = [emailRes.errorCode, emailRes.errorMessage].filter(Boolean).join(': ');
+      if (
+        emailRes.errorCode === 'EMAIL_NOT_CONFIGURED' ||
+        emailRes.errorCode === 'EMAIL_ENDPOINT_UNAVAILABLE' ||
+        emailRes.errorCode === 'EMAIL_INVALID_RESPONSE' ||
+        emailRes.errorCode === 'EMAIL_NETWORK_ERROR'
+      ) {
+        console.warn('[StudyOS] retryQueuedSubmission email notification unavailable:', emailRes.errorMessage);
+      } else {
+        console.error('[StudyOS] retryQueuedSubmission email notification failed:', emailRes);
+      }
+    }
+  }
+
+  const updated = store.mySubmissions.map(s => {
+    if (s.id !== submissionId) return s;
+    const {
+      lastErrorCode: _c,
+      lastErrorMessage: _m,
+      emailNotificationError: _ee,
+      ...rest
+    } = s;
+    return {
+      ...rest,
+      syncState: nextSyncState,
+      ...(nextSyncState === 'failed_retry' && firestoreErrorCode ? { lastErrorCode: firestoreErrorCode } : {}),
+      ...(nextSyncState === 'failed_retry' && firestoreErrorMessage ? { lastErrorMessage: firestoreErrorMessage } : {}),
+      ...(nextEmailState ? { emailNotificationState: nextEmailState } : {}),
+      ...(nextEmailError ? { emailNotificationError: nextEmailError } : {}),
+    };
+  });
+  saveLocalCommunityStore({ ...store, mySubmissions: updated });
+
+  if (nextSyncState === 'failed_retry') {
+    return {
+      ok: false,
+      syncState: 'failed_retry',
+      errorCode: firestoreErrorCode,
+      errorMessage: firestoreErrorMessage,
+      emailNotificationState: nextEmailState,
+      emailNotificationCode: nextEmailCode,
+      emailNotificationError: nextEmailError,
+    };
+  }
+
+  if (nextEmailState === 'failed') {
+    return {
+      ok: false,
+      syncState: nextSyncState,
+      emailNotificationState: 'failed',
+      emailNotificationCode: nextEmailCode,
+      emailNotificationError: nextEmailError,
+      errorCode: nextEmailCode,
+      errorMessage: nextEmailError,
+    };
+  }
+
+  if (!firebaseConfigured) {
+    return {
+      ok: nextEmailState === 'sent',
+      syncState: 'local_only',
+      emailNotificationState: nextEmailState ?? 'not_applicable',
+      ...(nextEmailState !== 'sent' ? { errorCode: 'FIREBASE_NOT_CONFIGURED' } : {}),
+    };
+  }
+
+  return {
+    ok: true,
+    syncState: 'synced',
+    emailNotificationState: nextEmailState ?? 'not_applicable',
+  };
 }
 
 export async function fetchPublicCommunityFeed(): Promise<{
@@ -1267,6 +1948,8 @@ export interface StudentExtracurricularInput {
   evidenceDataUrl?: string;
   shareConsent?: boolean;
   publicDisplayName?: string;
+  submitterName?: string;
+  submitterEmail?: string;
 }
 
 export async function saveStudentExtracurricularRecord(
@@ -1278,6 +1961,8 @@ export async function saveStudentExtracurricularRecord(
   errorCode?: 'missing_title' | 'missing_desc' | 'invalid_url' | 'invalid_type' | 'file_too_large' | 'invalid_data';
   record?: StudentExtracurricularRecord;
   syncState: 'synced' | 'queued_offline' | 'failed_retry' | 'local_only';
+  emailNotificationState?: 'sent' | 'failed' | 'not_applicable';
+  emailNotificationError?: string;
 }> {
   if (input.title.trim().length < 2) {
     return { ok: false, errorCode: 'missing_title', syncState: 'local_only' };
@@ -1354,6 +2039,8 @@ export async function saveStudentExtracurricularRecord(
     try {
       const firestorePayload: Record<string, unknown> = { ...baseRecord };
       delete firestorePayload.syncState;
+      delete firestorePayload.emailNotificationState;
+      delete firestorePayload.emailNotificationError;
       await setDoc(
         doc(services.db, 'community_student_activities', id),
         JSON.parse(JSON.stringify(firestorePayload))
@@ -1364,9 +2051,45 @@ export async function saveStudentExtracurricularRecord(
     }
   }
 
+  let emailNotificationState: StudentExtracurricularRecord['emailNotificationState'] = shareConsent
+    ? undefined
+    : 'not_applicable';
+  let emailNotificationError: string | undefined;
+
+  if (shareConsent && isOnline) {
+    const emailRes = await sendFormEmailNotification({
+      submissionId: id,
+      type: 'extracurricular_share',
+      title: baseRecord.title,
+      description: baseRecord.description,
+      classLevelOrCategory: `${baseRecord.opportunityType} / ${baseRecord.category}`,
+      districtOrArea: baseRecord.location,
+      contactName: baseRecord.publicDisplayName || input.submitterName || 'Student',
+      email: input.submitterEmail,
+      preferredContactMethod: input.submitterEmail ? 'email' : 'other',
+      submitterType: currentUid ? 'authenticated' : 'guest',
+      createdAt: baseRecord.createdAt,
+      organizer: baseRecord.organizer,
+      activityDate: baseRecord.activityDate,
+      format: baseRecord.format,
+      roleOrPosition: baseRecord.roleOrPosition,
+      awardOrAchievement: baseRecord.awardOrAchievement,
+      evidenceUrl: baseRecord.evidenceUrl,
+      sourceForm: 'Community Extracurricular Showcase',
+    });
+    if (emailRes.ok) {
+      emailNotificationState = 'sent';
+    } else {
+      emailNotificationState = 'failed';
+      emailNotificationError = [emailRes.errorCode, emailRes.errorMessage].filter(Boolean).join(': ');
+    }
+  }
+
   const savedRecord: StudentExtracurricularRecord = {
     ...baseRecord,
     syncState,
+    ...(emailNotificationState ? { emailNotificationState } : {}),
+    ...(emailNotificationError ? { emailNotificationError } : {}),
   };
 
   const local = loadLocalCommunityStore();
@@ -1384,7 +2107,13 @@ export async function saveStudentExtracurricularRecord(
     previewSharedExtracurricularRecords: nextPreviewShared,
   });
 
-  return { ok: true, record: savedRecord, syncState };
+  return {
+    ok: true,
+    record: savedRecord,
+    syncState,
+    emailNotificationState,
+    emailNotificationError,
+  };
 }
 
 export async function deleteStudentExtracurricularRecord(
@@ -1412,12 +2141,15 @@ export async function deleteStudentExtracurricularRecord(
 }
 
 export async function retryQueuedExtracurricularRecord(
-  recordId: string
-): Promise<{ ok: boolean; syncState: StudentExtracurricularRecord['syncState'] }> {
+  recordId: string,
+  submitterInfo?: { submitterName?: string; submitterEmail?: string }
+): Promise<{
+  ok: boolean;
+  syncState: StudentExtracurricularRecord['syncState'];
+  emailNotificationState?: 'sent' | 'failed' | 'not_applicable';
+  emailNotificationError?: string;
+}> {
   const services = getFirebaseServices();
-  if (!services) {
-    return { ok: false, syncState: 'local_only' };
-  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { ok: false, syncState: 'queued_offline' };
   }
@@ -1428,20 +2160,79 @@ export async function retryQueuedExtracurricularRecord(
     return { ok: false, syncState: 'failed_retry' };
   }
 
-  try {
-    const payload: Record<string, unknown> = { ...target };
-    delete payload.syncState;
-    await setDoc(doc(services.db, 'community_student_activities', recordId), JSON.parse(JSON.stringify(payload)));
-    saveLocalCommunityStore({
-      ...local,
-      myExtracurricularRecords: (local.myExtracurricularRecords ?? []).map(r =>
-        r.id === recordId ? { ...r, syncState: 'synced' as const } : r
-      ),
-    });
-    return { ok: true, syncState: 'synced' };
-  } catch {
-    return { ok: false, syncState: 'failed_retry' };
+  let nextSyncState: StudentExtracurricularRecord['syncState'] = target.syncState ?? 'local_only';
+  if (!services) {
+    nextSyncState = 'local_only';
+  } else if (target.syncState !== 'synced') {
+    try {
+      const payload: Record<string, unknown> = { ...target };
+      delete payload.syncState;
+      delete payload.emailNotificationState;
+      delete payload.emailNotificationError;
+      await setDoc(doc(services.db, 'community_student_activities', recordId), JSON.parse(JSON.stringify(payload)));
+      nextSyncState = 'synced';
+    } catch {
+      nextSyncState = 'failed_retry';
+    }
   }
+
+  let nextEmailState: StudentExtracurricularRecord['emailNotificationState'] = target.shareConsent
+    ? target.emailNotificationState === 'sent'
+      ? 'sent'
+      : undefined
+    : 'not_applicable';
+  let nextEmailError: string | undefined;
+
+  if (target.shareConsent && target.emailNotificationState !== 'sent') {
+    const emailRes = await sendFormEmailNotification({
+      submissionId: target.id,
+      type: 'extracurricular_share',
+      title: target.title,
+      description: target.description,
+      classLevelOrCategory: `${target.opportunityType} / ${target.category}`,
+      districtOrArea: target.location,
+      contactName: target.publicDisplayName || submitterInfo?.submitterName || 'Student',
+      email: submitterInfo?.submitterEmail,
+      preferredContactMethod: submitterInfo?.submitterEmail ? 'email' : 'other',
+      submitterType: target.submittedByUid ? 'authenticated' : 'guest',
+      createdAt: target.createdAt,
+      organizer: target.organizer,
+      activityDate: target.activityDate,
+      format: target.format,
+      roleOrPosition: target.roleOrPosition,
+      awardOrAchievement: target.awardOrAchievement,
+      evidenceUrl: target.evidenceUrl,
+      sourceForm: 'Community Extracurricular Showcase',
+    });
+    if (emailRes.ok) {
+      nextEmailState = 'sent';
+    } else {
+      nextEmailState = 'failed';
+      nextEmailError = [emailRes.errorCode, emailRes.errorMessage].filter(Boolean).join(': ');
+    }
+  }
+
+  saveLocalCommunityStore({
+    ...local,
+    myExtracurricularRecords: (local.myExtracurricularRecords ?? []).map(r => {
+      if (r.id !== recordId) return r;
+      const { emailNotificationError: _ee, ...rest } = r;
+      return {
+        ...rest,
+        syncState: nextSyncState,
+        ...(nextEmailState ? { emailNotificationState: nextEmailState } : {}),
+        ...(nextEmailError ? { emailNotificationError: nextEmailError } : {}),
+      };
+    }),
+  });
+
+  const ok = nextSyncState !== 'failed_retry' && nextEmailState !== 'failed';
+  return {
+    ok,
+    syncState: nextSyncState,
+    emailNotificationState: nextEmailState,
+    emailNotificationError: nextEmailError,
+  };
 }
 
 export async function updateStudentActivityShareStatusAdmin(

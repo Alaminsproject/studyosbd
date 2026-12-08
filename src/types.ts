@@ -120,6 +120,10 @@ export interface LocalSupportDraft {
   kind: 'feedback' | 'aid';
   subject: string;
   note: string;
+  contactName?: string;
+  contactInfo?: string;
+  emailStatus?: 'sent' | 'failed' | 'offline';
+  emailError?: string;
   updatedAt: string;
 }
 

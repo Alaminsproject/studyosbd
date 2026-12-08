@@ -63,6 +63,8 @@ export interface CommunitySubmission {
   syncState?: 'synced' | 'queued_offline' | 'failed_retry' | 'local_only';
   lastErrorCode?: string;
   lastErrorMessage?: string;
+  emailNotificationState?: 'sent' | 'failed' | 'not_applicable';
+  emailNotificationError?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -211,6 +213,8 @@ export interface StudentExtracurricularRecord {
   publicDisplayName?: string;
   submittedByUid?: string;
   syncState?: 'synced' | 'queued_offline' | 'failed_retry' | 'local_only';
+  emailNotificationState?: 'sent' | 'failed' | 'not_applicable';
+  emailNotificationError?: string;
   createdAt: string;
   updatedAt: string;
 }

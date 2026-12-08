@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   BarChart,
@@ -30,6 +30,9 @@ import {
   EyeOff,
   Award,
   BookOpen,
+  Mail,
+  RefreshCw,
+  Send,
 } from 'lucide-react';
 import { isSameDay, differenceInDays, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -43,6 +46,7 @@ import {
 } from '@/constants';
 import { AchievementCategory, LocalSupportDraft, UserState } from '@/types';
 import { getAchievementProgress, getLocalDateKey, MAX_DAILY_REVIEW_XP_COUNT } from '@/lib/gamification';
+import { ADMIN_MAILTO_EMAIL, buildCommunityMailtoData, createSafeId } from '@/lib/communityBackend';
 import {
   getCharacterDisplayName,
   getCharacterStage,
@@ -83,10 +87,14 @@ export const AnalyticsView = ({
   const [academicYear, setAcademicYear] = useState(user.profile?.academicYear ?? '');
   const [leaderboardAlias, setLeaderboardAlias] = useState(user.profile?.leaderboardAlias ?? '');
 
-  // Private Local Feedback / Aid Draft state (never transmitted)
+  // Support / Feedback & Aid Form state (saved locally + emailed to studyosbd@gmail.com)
   const [draftKind, setDraftKind] = useState<'feedback' | 'aid'>('feedback');
   const [draftSubject, setDraftSubject] = useState('');
   const [draftNote, setDraftNote] = useState('');
+  const [supportName, setSupportName] = useState(user.profile?.displayName ?? '');
+  const [supportContact, setSupportContact] = useState('');
+  const autoSupportMailtoRef = useRef<HTMLAnchorElement | null>(null);
+  const autoSupportGmailRef = useRef<HTMLAnchorElement | null>(null);
 
   useEffect(() => {
     setDisplayName(user.profile?.displayName ?? '');
@@ -94,6 +102,7 @@ export const AnalyticsView = ({
     setGrade(user.profile?.grade ?? '');
     setAcademicYear(user.profile?.academicYear ?? '');
     setLeaderboardAlias(user.profile?.leaderboardAlias ?? '');
+    setSupportName(prev => prev || user.profile?.displayName || '');
   }, [user.profile]);
 
   const data = useMemo(() => {
@@ -251,27 +260,72 @@ export const AnalyticsView = ({
     notify(tr.analytics.aliasSavedToast, 'success');
   };
 
+  const buildDraftEmailLinks = (draft: LocalSupportDraft) => {
+    const contactRaw = draft.contactInfo?.trim() || '';
+    const isEmail = contactRaw.includes('@');
+    return buildCommunityMailtoData({
+      submissionId: draft.id.startsWith('sup_') ? draft.id : `sup_${draft.id}`,
+      type: draft.kind === 'aid' ? 'support_aid' : 'support_feedback',
+      title: draft.subject,
+      description: draft.note || draft.subject,
+      classLevelOrCategory: user.profile?.grade || undefined,
+      districtOrArea: user.profile?.board || undefined,
+      contactName: draft.contactName?.trim() || user.profile?.displayName || 'Student',
+      phone: !isEmail && contactRaw ? contactRaw : undefined,
+      email: isEmail ? contactRaw : undefined,
+      preferredContactMethod: isEmail ? 'email' : contactRaw ? 'phone' : 'other',
+      sourceForm:
+        draft.kind === 'aid'
+          ? 'Profile / Analytics Support & Aid Form'
+          : 'Profile / Analytics Feedback Form',
+    });
+  };
+
   const handleSaveDraft = (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftSubject.trim() && !draftNote.trim()) {
       notify(tr.analytics.draftEmptyError, 'info');
       return;
     }
-    const newDraft: LocalSupportDraft = {
-      id: Date.now().toString(),
+
+    const draftId = createSafeId('sup');
+    const savedDraft: LocalSupportDraft = {
+      id: draftId,
       kind: draftKind,
-      subject: draftSubject.trim() || (draftKind === 'aid' ? tr.analytics.aidTab : tr.analytics.feedbackTab),
-      note: draftNote.trim(),
+      subject: (draftSubject.trim() || (draftKind === 'aid' ? tr.analytics.aidTab : tr.analytics.feedbackTab)).slice(0, 140),
+      note: (draftNote.trim() || draftSubject.trim()).slice(0, 1500),
+      contactName: supportName.trim().slice(0, 100) || undefined,
+      contactInfo: supportContact.trim().slice(0, 120) || undefined,
       updatedAt: new Date().toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-US'),
     };
+
+    const links = buildDraftEmailLinks(savedDraft);
+    const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    if (isMobile) {
+      if (autoSupportMailtoRef.current) {
+        autoSupportMailtoRef.current.href = links.href;
+        autoSupportMailtoRef.current.click();
+      }
+    } else if (autoSupportGmailRef.current) {
+      autoSupportGmailRef.current.href = links.gmailWebHref;
+      autoSupportGmailRef.current.click();
+    }
+
     setUser(prev => ({
       ...prev,
-      supportDrafts: [newDraft, ...(prev.supportDrafts ?? [])].slice(0, 20),
+      supportDrafts: [savedDraft, ...(prev.supportDrafts ?? [])].slice(0, 20),
     }));
+
     setDraftSubject('');
     setDraftNote('');
     setIsKeyboardVisible?.(false);
-    notify(draftKind === 'aid' ? tr.analytics.draftAidSaved : tr.analytics.draftFeedbackSaved, 'info');
+
+    notify(
+      language === 'bn'
+        ? 'বার্তাটি প্রস্তুত! Gmail খুলে Send বাটনে চাপ দিন।'
+        : 'Message ready! Tap Send in Gmail.',
+      'success'
+    );
   };
 
   const handleCopyDraft = async (draft: LocalSupportDraft) => {
@@ -919,7 +973,47 @@ export const AnalyticsView = ({
               </div>
             )}
 
+            <a ref={autoSupportMailtoRef} href={`mailto:${ADMIN_MAILTO_EMAIL}`} className="hidden" aria-hidden="true">
+              Mail
+            </a>
+            <a
+              ref={autoSupportGmailRef}
+              href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(ADMIN_MAILTO_EMAIL)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden"
+              aria-hidden="true"
+            >
+              Gmail
+            </a>
+
             <form onSubmit={handleSaveDraft} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  placeholder={language === 'bn' ? 'আপনার নাম (ঐচ্ছিক)' : 'Your name (optional)'}
+                  value={supportName}
+                  onChange={e => setSupportName(e.target.value)}
+                  onFocus={() => setIsKeyboardVisible?.(true)}
+                  onBlur={() => setIsKeyboardVisible?.(false)}
+                  style={{ fontSize: '16px' }}
+                  className="w-full bg-white/5 border border-white/15 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-purple-400"
+                />
+                <input
+                  type="text"
+                  placeholder={
+                    language === 'bn'
+                      ? 'ফোন / WhatsApp বা ইমেইল (ঐচ্ছিক)'
+                      : 'Phone / WhatsApp or email (optional)'
+                  }
+                  value={supportContact}
+                  onChange={e => setSupportContact(e.target.value)}
+                  onFocus={() => setIsKeyboardVisible?.(true)}
+                  onBlur={() => setIsKeyboardVisible?.(false)}
+                  style={{ fontSize: '16px' }}
+                  className="w-full bg-white/5 border border-white/15 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-purple-400"
+                />
+              </div>
               <input
                 type="text"
                 placeholder={
@@ -947,9 +1041,14 @@ export const AnalyticsView = ({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 px-3 glass border border-purple-400/30 rounded-xl text-xs font-bold text-purple-200 min-h-[44px]"
+                  className="flex-1 py-2.5 px-3 neon-bg-cyan rounded-xl text-xs font-black text-black min-h-[44px] flex items-center justify-center gap-1.5"
                 >
-                  {draftKind === 'aid' ? tr.analytics.saveLocalDraftBtn : tr.analytics.saveNoteLocallyBtn}
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>
+                    {language === 'bn'
+                      ? 'পাঠান (Gmail-এ খুলবে)'
+                      : 'Send via Gmail'}
+                  </span>
                 </button>
                 <a
                   href={PROJECT_CONTACT_URL}
@@ -967,41 +1066,60 @@ export const AnalyticsView = ({
                 <p className="text-[10px] font-black text-gray-400 tracking-wide">
                   {formatMsg(tr.analytics.privateDraftsCount, { count: supportDrafts.length })}
                 </p>
-                {supportDrafts.map(d => (
-                  <div key={d.id} className="glass p-3 rounded-xl border-white/5 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">
-                        {tr.analytics.savedLocallyNotSubmitted}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyDraft(d)}
-                          aria-label={tr.analytics.copyDraftAria}
-                          className="p-1.5 text-gray-400 hover:text-cyan-400"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={tr.analytics.deleteDraftAria}
-                          onClick={() =>
-                            setUser(prev => ({
-                              ...prev,
-                              supportDrafts: (prev.supportDrafts ?? []).filter(item => item.id !== d.id),
-                            }))
-                          }
-                          className="p-1.5 text-gray-400 hover:text-red-400"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                {supportDrafts.map(d => {
+                  const draftLinks = buildDraftEmailLinks(d);
+                  return (
+                    <div key={d.id} className="glass p-3 rounded-xl border-white/5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[9px] font-black px-2 py-0.5 rounded-full border bg-emerald-500/15 text-emerald-300 border-emerald-500/25">
+                          {d.kind === 'aid' ? tr.analytics.aidTab : tr.analytics.feedbackTab}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <a
+                            href={draftLinks.gmailWebHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-1 neon-bg-cyan rounded-lg text-[10px] font-black text-black"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Gmail</span>
+                          </a>
+                          <a
+                            href={draftLinks.href}
+                            className="inline-flex items-center gap-1 px-2 py-1 glass border border-emerald-400/35 rounded-lg text-[10px] font-bold text-emerald-300"
+                          >
+                            <Mail className="w-3 h-3" />
+                            <span>Mail</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyDraft(d)}
+                            aria-label={tr.analytics.copyDraftAria}
+                            className="p-1.5 text-gray-400 hover:text-cyan-400"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={tr.analytics.deleteDraftAria}
+                            onClick={() =>
+                              setUser(prev => ({
+                                ...prev,
+                                supportDrafts: (prev.supportDrafts ?? []).filter(item => item.id !== d.id),
+                              }))
+                            }
+                            className="p-1.5 text-gray-400 hover:text-red-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
+                      <p className="text-xs font-bold text-white break-words">{d.subject}</p>
+                      {d.note && <p className="text-[11px] text-gray-300 break-words">{d.note}</p>}
+                      <p className="text-[9px] text-gray-500">{d.updatedAt}</p>
                     </div>
-                    <p className="text-xs font-bold text-white break-words">{d.subject}</p>
-                    {d.note && <p className="text-[11px] text-gray-300 break-words">{d.note}</p>}
-                    <p className="text-[9px] text-gray-500">{d.updatedAt}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </GlassCard>
