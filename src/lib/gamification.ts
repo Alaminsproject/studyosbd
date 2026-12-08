@@ -3,6 +3,7 @@ import {
   ACHIEVEMENTS,
   createEmptyQuizCategoryStats,
   createEmptyQuizClassStats,
+  INITIAL_CHARACTER_STATE,
   INITIAL_QUIZ_PROGRESS,
   INITIAL_STATE,
   LEGACY_QUIZ_CATEGORY_MAP,
@@ -18,6 +19,11 @@ import {
   StudySession,
   UserState,
 } from '@/types';
+import { getResolvedCharacterState } from '@/lib/characterSystem';
+
+export const DAILY_FOCUS_XP_CAP = 400;
+export const MAX_DAILY_REVIEW_XP_COUNT = 5;
+export const MAX_DAILY_SETUP_XP_COUNT = 2;
 
 export function getLocalDateKey(date: Date = new Date()): string {
   return format(date, 'yyyy-MM-dd');
@@ -166,7 +172,42 @@ export function hydrateUserState(raw: unknown): UserState {
     dailyRoutine: Array.isArray(parsed.dailyRoutine) ? parsed.dailyRoutine : [],
     reflections: Array.isArray(parsed.reflections) ? parsed.reflections : [],
     supportDrafts: Array.isArray(parsed.supportDrafts) ? parsed.supportDrafts : [],
+    studyPlanner: {
+      dailyAvailableMinutes: Math.min(
+        720,
+        Math.max(15, Number(parsed.studyPlanner?.dailyAvailableMinutes) || 90)
+      ),
+      placements:
+        parsed.studyPlanner?.placements && typeof parsed.studyPlanner.placements === 'object'
+          ? parsed.studyPlanner.placements
+          : {},
+      completedTasks:
+        parsed.studyPlanner?.completedTasks && typeof parsed.studyPlanner.completedTasks === 'object'
+          ? parsed.studyPlanner.completedTasks
+          : {},
+      xpAwardedTaskIds: Array.isArray(parsed.studyPlanner?.xpAwardedTaskIds)
+        ? Array.from(
+            new Set(
+              parsed.studyPlanner.xpAwardedTaskIds.filter(
+                (id): id is string => typeof id === 'string'
+              )
+            )
+          )
+        : [],
+      lastPlannerDailyBonusDate:
+        typeof parsed.studyPlanner?.lastPlannerDailyBonusDate === 'string'
+          ? parsed.studyPlanner.lastPlannerDailyBonusDate
+          : undefined,
+      examPlan:
+        parsed.studyPlanner?.examPlan && typeof parsed.studyPlanner.examPlan === 'object'
+          ? parsed.studyPlanner.examPlan
+          : null,
+    },
     quizProgress,
+    character: parsed.character && typeof parsed.character === 'object'
+      ? getResolvedCharacterState({ ...INITIAL_STATE, character: parsed.character } as UserState)
+      : INITIAL_CHARACTER_STATE,
+    distractionLogs: Array.isArray(parsed.distractionLogs) ? parsed.distractionLogs : [],
     achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
     achievementDates:
       parsed.achievementDates && typeof parsed.achievementDates === 'object'
@@ -456,21 +497,42 @@ export function completeActivePomodoroIfDue(
   const longBreakInterval = prev.pomodoroConfig.longBreakInterval ?? 4;
   const longBreakMinutes = prev.pomodoroConfig.longBreakTime ?? 15;
 
+  const studySecondsForPreset =
+    preset === 'starter_10'
+      ? 10 * 60
+      : preset === 'starter_15'
+      ? 15 * 60
+      : preset === 'deep'
+      ? 50 * 60
+      : prev.pomodoroConfig.studyTime * 60;
+
   if (timer.mode === 'study') {
-    const actualDuration =
-      timer.totalDuration ?? (preset === 'deep' ? 50 * 60 : prev.pomodoroConfig.studyTime * 60);
+    const actualDuration = timer.totalDuration ?? studySecondsForPreset;
     const nextSessions = (timer.sessions ?? 0) + 1;
-    const isLongBreakDue = preset !== 'deep' && nextSessions % longBreakInterval === 0;
+    const isLongBreakDue =
+      preset === 'custom' && nextSessions % longBreakInterval === 0;
     const nextMode: PomodoroMode = isLongBreakDue ? 'longBreak' : 'break';
     const nextBreakDuration =
-      preset === 'deep'
+      preset === 'starter_10'
+        ? 3 * 60
+        : preset === 'starter_15'
+        ? 5 * 60
+        : preset === 'deep'
         ? 10 * 60
         : isLongBreakDue
         ? longBreakMinutes * 60
         : prev.pomodoroConfig.breakTime * 60;
 
-    // Anti-farming guard: require at least 60 seconds configured duration to award XP
-    const earnedXp = actualDuration >= 60 ? 100 : 0;
+    // Anti-farming & healthy study guard: scale fairly with session length (min 60s), cap at 100/session and DAILY_FOCUS_XP_CAP/day
+    const todayKey = getLocalDateKey(now);
+    const prevChar = getResolvedCharacterState(prev);
+    const focusEarnedToday =
+      prevChar.lastDailyFocusXpDate === todayKey ? (prevChar.dailyFocusXpEarned ?? 0) : 0;
+    const rawXp =
+      actualDuration >= 60
+        ? Math.min(100, Math.max(20, Math.round((actualDuration / 60) * 4)))
+        : 0;
+    const earnedXp = Math.max(0, Math.min(rawXp, DAILY_FOCUS_XP_CAP - focusEarnedToday));
 
     const session: StudySession = {
       id: `${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -479,14 +541,21 @@ export function completeActivePomodoroIfDue(
       type: 'pomodoro',
       xpEarnings: earnedXp,
       subjectId: timer.subjectId,
-      subjectName: timer.subjectName,
+      subjectName: timer.subjectName ?? timer.mission?.subject,
     };
 
+    // Important: Do NOT auto-mark timer.mission as completed when timer finishes.
+    // Keep timer.mission attached so the student can honestly confirm completion in Focus Mode.
     const withSession: UserState = {
       ...prev,
       xp: prev.xp + earnedXp,
       studyTime: prev.studyTime + actualDuration,
       history: [session, ...prev.history].slice(0, 80),
+      character: {
+        ...prevChar,
+        lastDailyFocusXpDate: todayKey,
+        dailyFocusXpEarned: focusEarnedToday + earnedXp,
+      },
       activeTimer: {
         endTime: null,
         timeLeft: nextBreakDuration,
@@ -496,6 +565,7 @@ export function completeActivePomodoroIfDue(
         preset,
         subjectId: timer.subjectId,
         subjectName: timer.subjectName,
+        mission: timer.mission ?? null,
       },
     };
 
@@ -508,22 +578,20 @@ export function completeActivePomodoroIfDue(
     };
   }
 
-  // Short or Long Break finished -> transition back to study
-  const nextStudyDuration =
-    preset === 'deep' ? 50 * 60 : prev.pomodoroConfig.studyTime * 60;
-
+  // Short or Long Break finished -> transition back to study, preserving any active mission
   return {
     user: {
       ...prev,
       activeTimer: {
         endTime: null,
-        timeLeft: nextStudyDuration,
+        timeLeft: studySecondsForPreset,
         mode: 'study',
         sessions: timer.sessions ?? 0,
-        totalDuration: nextStudyDuration,
+        totalDuration: studySecondsForPreset,
         preset,
         subjectId: timer.subjectId,
         subjectName: timer.subjectName,
+        mission: timer.mission ?? null,
       },
     },
     completedMode: timer.mode,

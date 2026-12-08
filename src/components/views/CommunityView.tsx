@@ -53,6 +53,8 @@ import {
   PreferredContactMethod,
   StudentExtracurricularRecord,
 } from '@/types/community';
+import { AdminStudyTask } from '@/types';
+import { fetchAllStudyTasksAdmin } from '@/lib/studyTasksBackend';
 
 type CommunitySectionTab =
   | 'books'
@@ -105,6 +107,7 @@ export const CommunityView = ({
   const [adminHistory, setAdminHistory] = useState<CommunityHistoricalRecord[]>([]);
   const [adminExtracurricular, setAdminExtracurricular] = useState<CommunityExtracurricularOpportunity[]>([]);
   const [adminSharedActivities, setAdminSharedActivities] = useState<StudentExtracurricularRecord[]>([]);
+  const [adminStudyTasks, setAdminStudyTasks] = useState<AdminStudyTask[]>([]);
 
   // Active form subtype per section
   const [bookFormType, setBookFormType] = useState<'book_donation' | 'book_request'>('book_donation');
@@ -167,13 +170,17 @@ export const CommunityView = ({
 
     if ((firebaseReady && authUser && isAdminUser) || (!firebaseReady && previewAdminSandbox)) {
       try {
-        const adminData = await fetchAdminInboxData();
+        const [adminData, studyTasks] = await Promise.all([
+          fetchAdminInboxData(),
+          fetchAllStudyTasksAdmin(),
+        ]);
         setAdminSubmissions(adminData.submissions);
         setAdminOpportunities(adminData.opportunities);
         setAdminVolunteers(adminData.volunteerActivities);
         setAdminHistory(adminData.historicalRecords);
         setAdminExtracurricular(adminData.extracurricularOpportunities);
         setAdminSharedActivities(adminData.sharedExtracurricularRecords);
+        setAdminStudyTasks(studyTasks);
       } catch {
         // Admin fetch denied or offline
       }
@@ -551,7 +558,7 @@ export const CommunityView = ({
       </GlassCard>
 
       {/* Main Community Sub-Navigation */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div className="grid grid-cols-2 gap-1.5">
         {(
           [
             { id: 'books', label: tr.community.tabs.books, icon: BookOpen },
@@ -573,14 +580,14 @@ export const CommunityView = ({
               setIsKeyboardVisible?.(false);
             }}
             className={cn(
-              'flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold border whitespace-nowrap shrink-0 min-h-[40px]',
+              'flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-bold border min-h-[40px] text-left transition-colors',
               section === tab.id
                 ? 'neon-bg-cyan text-black border-cyan-300'
                 : 'glass border-white/10 text-gray-300 hover:text-white'
             )}
           >
-            <tab.icon className="w-3.5 h-3.5" />
-            <span>{tab.label}</span>
+            <tab.icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="leading-tight truncate">{tab.label}</span>
           </button>
         ))}
       </div>
@@ -705,14 +712,14 @@ export const CommunityView = ({
               <h3 className="text-xs font-black text-white">{tr.community.publicBoard.opportunitiesTitle}</h3>
               <p className="text-[11px] text-gray-400 mt-0.5">{tr.community.publicBoard.opportunitiesSub}</p>
             </div>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
+            <div className="flex flex-wrap gap-1.5">
               {(['All', ...OPPORTUNITY_CATEGORIES] as const).map(cat => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => setOppCategoryFilter(cat)}
                   className={cn(
-                    'px-2.5 py-1.5 rounded-lg text-[10px] font-bold border whitespace-nowrap shrink-0',
+                    'px-2.5 py-1.5 rounded-lg text-[10px] font-bold border min-h-[34px]',
                     oppCategoryFilter === cat
                       ? 'bg-cyan-400/20 border-cyan-400/40 text-cyan-200'
                       : 'glass border-white/10 text-gray-400'
@@ -989,6 +996,7 @@ export const CommunityView = ({
           historicalRecords={adminHistory}
           extracurricularOpportunities={adminExtracurricular}
           sharedExtracurricularRecords={adminSharedActivities}
+          studyTasks={adminStudyTasks}
           onRefresh={refreshAll}
           notify={notify}
           setIsKeyboardVisible={setIsKeyboardVisible}

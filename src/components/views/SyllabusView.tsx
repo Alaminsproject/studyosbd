@@ -23,6 +23,7 @@ import {
   Check,
   XCircle,
   Target,
+  CalendarCheck,
 } from 'lucide-react';
 import { isAfter, parseISO, subDays } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -32,6 +33,7 @@ import {
   EXTRACURRICULAR_STATUSES,
 } from '@/constants';
 import {
+  ActiveFocusMission,
   Chapter,
   ExtracurricularActivity,
   ExtracurricularCategory,
@@ -41,7 +43,12 @@ import {
   Subject,
   UserState,
 } from '@/types';
-import { getLocalDateKey, getSuggestedExtracurricularHours } from '@/lib/gamification';
+import {
+  getLocalDateKey,
+  getSuggestedExtracurricularHours,
+  MAX_DAILY_SETUP_XP_COUNT,
+} from '@/lib/gamification';
+import { getResolvedCharacterState } from '@/lib/characterSystem';
 import {
   applyCompletedQuizToUser,
   findQuestionsForChapter,
@@ -53,6 +60,7 @@ import {
 import { getLocalizedQuizQuestion } from '@/data/quizTranslations';
 import { GlassCard, NeonBadge, ViewHeader } from '@/components/ui/GlassComponents';
 import { QuizView } from '@/components/views/QuizView';
+import { StudyPlannerSection } from '@/components/views/StudyPlannerSection';
 import { useLanguage } from '@/i18n/LanguageContext';
 
 function formatChapterTestElapsed(seconds: number): string {
@@ -609,19 +617,21 @@ export const SyllabusView = ({
   setIsKeyboardVisible,
   activeSection = 'syllabus',
   setActiveSection,
+  onStartMissionFocus,
 }: {
   user: UserState;
   setUser: React.Dispatch<React.SetStateAction<UserState>>;
   addXp: (amount: number, reason: string, countsForStreak?: boolean) => void;
   notify: (message: string, type?: 'xp' | 'info' | 'success') => void;
   setIsKeyboardVisible: (visible: boolean) => void;
-  activeSection?: 'syllabus' | 'routine' | 'extracurricular' | 'quiz';
-  setActiveSection?: (section: 'syllabus' | 'routine' | 'extracurricular' | 'quiz') => void;
+  activeSection?: 'planner' | 'syllabus' | 'routine' | 'extracurricular' | 'quiz';
+  setActiveSection?: (section: 'planner' | 'syllabus' | 'routine' | 'extracurricular' | 'quiz') => void;
+  onStartMissionFocus?: (mission: ActiveFocusMission) => void;
 }) => {
   const { language, tr, formatMsg } = useLanguage();
-  const [localSection, setLocalSection] = useState<'syllabus' | 'routine' | 'extracurricular' | 'quiz'>(activeSection);
+  const [localSection, setLocalSection] = useState<'planner' | 'syllabus' | 'routine' | 'extracurricular' | 'quiz'>(activeSection);
   const currentSection = setActiveSection ? activeSection : localSection;
-  const switchSection = (sec: 'syllabus' | 'routine' | 'extracurricular' | 'quiz') => {
+  const switchSection = (sec: 'planner' | 'syllabus' | 'routine' | 'extracurricular' | 'quiz') => {
     if (setActiveSection) setActiveSection(sec);
     else setLocalSection(sec);
   };
@@ -866,6 +876,12 @@ export const SyllabusView = ({
       notify(tr.study.syllabus.enterSubjectError, 'info');
       return;
     }
+    const todayKey = getLocalDateKey();
+    const charState = getResolvedCharacterState(user);
+    const setupCountToday =
+      charState.lastDailySetupXpDate === todayKey ? (charState.dailySetupXpCount ?? 0) : 0;
+    const canAwardSetupXp = setupCountToday < MAX_DAILY_SETUP_XP_COUNT;
+
     const newSub: Subject = {
       id: Date.now().toString(),
       name: newName.trim(),
@@ -873,11 +889,28 @@ export const SyllabusView = ({
       chapters: [],
       masteryXpAwarded: false,
     };
-    setUser(prev => ({ ...prev, subjects: [...prev.subjects, newSub] }));
+    setUser(prev => {
+      const prevChar = getResolvedCharacterState(prev);
+      const prevCount =
+        prevChar.lastDailySetupXpDate === todayKey ? (prevChar.dailySetupXpCount ?? 0) : 0;
+      return {
+        ...prev,
+        subjects: [...prev.subjects, newSub],
+        character: canAwardSetupXp
+          ? {
+              ...prevChar,
+              lastDailySetupXpDate: todayKey,
+              dailySetupXpCount: prevCount + 1,
+            }
+          : prevChar,
+      };
+    });
     setNewName('');
     setIsAddingSubject(false);
     setIsKeyboardVisible(false);
-    addXp(50, tr.study.syllabus.subjectAddedReason);
+    if (canAwardSetupXp) {
+      addXp(50, tr.study.syllabus.subjectAddedReason);
+    }
     notify(tr.study.syllabus.subjectAddedToast, 'success');
   };
 
@@ -935,6 +968,9 @@ export const SyllabusView = ({
   };
 
   const toggleRoutineDoneToday = (slotId: string) => {
+    const slot = (user.dailyRoutine ?? []).find(r => r.id === slotId);
+    const markingDone = Boolean(slot && slot.completedDate !== todayKey);
+
     setUser(prev => ({
       ...prev,
       dailyRoutine: (prev.dailyRoutine ?? []).map(r =>
@@ -943,6 +979,10 @@ export const SyllabusView = ({
           : r
       ),
     }));
+
+    if (markingDone && slot) {
+      notify(formatMsg(tr.study.routine.routineCompletedToast, { title: slot.title }), 'success');
+    }
   };
 
   const removeRoutineSlot = (slotId: string) => {
@@ -1126,7 +1166,9 @@ export const SyllabusView = ({
       <div className="flex justify-between items-center px-1 gap-2">
         <ViewHeader
           title={
-            currentSection === 'syllabus'
+            currentSection === 'planner'
+              ? tr.study.headers.planner
+              : currentSection === 'syllabus'
               ? tr.study.headers.syllabus
               : currentSection === 'routine'
               ? tr.study.headers.routine
@@ -1135,7 +1177,9 @@ export const SyllabusView = ({
               : tr.study.headers.activities
           }
           icon={
-            currentSection === 'syllabus'
+            currentSection === 'planner'
+              ? CalendarCheck
+              : currentSection === 'syllabus'
               ? BookOpen
               : currentSection === 'routine'
               ? ListChecks
@@ -1144,7 +1188,7 @@ export const SyllabusView = ({
               : Award
           }
         />
-        {currentSection !== 'quiz' && (
+        {currentSection !== 'quiz' && currentSection !== 'planner' && (
           <button
             onClick={() => {
               if (currentSection === 'syllabus') setIsAddingSubject(true);
@@ -1162,12 +1206,21 @@ export const SyllabusView = ({
         )}
       </div>
 
-      {/* 4-way Section Switcher */}
-      <div className="flex glass p-1 rounded-2xl mx-1 gap-1">
+      {/* 5-way Section Switcher (wraps cleanly on narrow mobile screens without horizontal scroll) */}
+      <div className="flex flex-wrap glass p-1 rounded-2xl mx-1 gap-1">
+        <button
+          onClick={() => switchSection('planner')}
+          className={cn(
+            'flex-1 min-w-[62px] py-2 px-1.5 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
+            currentSection === 'planner' ? 'bg-cyan-400/20 text-cyan-300' : 'text-gray-400'
+          )}
+        >
+          {tr.study.tabs.planner}
+        </button>
         <button
           onClick={() => switchSection('syllabus')}
           className={cn(
-            'flex-1 py-2 px-1 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
+            'flex-1 min-w-[62px] py-2 px-1.5 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
             currentSection === 'syllabus' ? 'bg-white/10 text-white' : 'text-gray-400'
           )}
         >
@@ -1176,7 +1229,7 @@ export const SyllabusView = ({
         <button
           onClick={() => switchSection('routine')}
           className={cn(
-            'flex-1 py-2 px-1 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
+            'flex-1 min-w-[56px] py-2 px-1.5 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
             currentSection === 'routine' ? 'bg-white/10 text-white' : 'text-gray-400'
           )}
         >
@@ -1185,7 +1238,7 @@ export const SyllabusView = ({
         <button
           onClick={() => switchSection('extracurricular')}
           className={cn(
-            'flex-1 py-2 px-1 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
+            'flex-1 min-w-[64px] py-2 px-1.5 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
             currentSection === 'extracurricular' ? 'bg-white/10 text-white' : 'text-gray-400'
           )}
         >
@@ -1194,13 +1247,24 @@ export const SyllabusView = ({
         <button
           onClick={() => switchSection('quiz')}
           className={cn(
-            'flex-1 py-2 px-1 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
+            'flex-1 min-w-[50px] py-2 px-1.5 text-[11px] font-bold rounded-xl transition-all whitespace-nowrap',
             currentSection === 'quiz' ? 'bg-cyan-400/20 text-cyan-300' : 'text-gray-400'
           )}
         >
           {tr.study.tabs.quiz}
         </button>
       </div>
+
+      {currentSection === 'planner' && (
+        <StudyPlannerSection
+          user={user}
+          setUser={setUser}
+          addXp={addXp}
+          notify={notify}
+          setIsKeyboardVisible={setIsKeyboardVisible}
+          onStartMissionFocus={onStartMissionFocus}
+        />
+      )}
 
       {currentSection === 'quiz' && (
         <QuizView user={user} setUser={setUser} addXp={addXp} notify={notify} />

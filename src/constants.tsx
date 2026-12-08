@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import {
   AchievementDefinition,
+  CharacterState,
   ExtracurricularCategory,
   ExtracurricularStatus,
   QuizCategory,
@@ -90,6 +91,23 @@ export const INITIAL_QUIZ_PROGRESS: QuizProgress = {
   wrongQuestionIds: [],
 };
 
+export const INITIAL_CHARACTER_STATE: CharacterState = {
+  selectedCharacterId: 'ayan',
+  customName: '',
+  outfit: 'starter_hoodie',
+  accessory: 'none',
+  background: 'study_desk',
+  pose: 'calm',
+  onboarded: false,
+  seenUnlockIds: [
+    'outfit:starter_hoodie',
+    'accessory:none',
+    'background:study_desk',
+    'pose:calm',
+    'pose:studying',
+  ],
+};
+
 export const INITIAL_STATE: UserState = {
   xp: 150,
   streak: 0,
@@ -111,7 +129,15 @@ export const INITIAL_STATE: UserState = {
   dailyRoutine: [],
   reflections: [],
   supportDrafts: [],
+  studyPlanner: {
+    dailyAvailableMinutes: 90,
+    placements: {},
+    completedTasks: {},
+    examPlan: null,
+  },
   quizProgress: INITIAL_QUIZ_PROGRESS,
+  character: INITIAL_CHARACTER_STATE,
+  distractionLogs: [],
   streakFreezeCount: 1,
   achievements: [],
   achievementDates: {},
@@ -175,7 +201,9 @@ export const DONATION_TYPES = [
   'Other',
 ];
 
-export const PROJECT_CONTACT_URL = 'https://www.facebook.com/abdullah.al.mamun.931420';
+export const PROJECT_FACEBOOK_HANDLE = 'abdullah0al0mamun';
+export const PROJECT_CONTACT_URL = 'https://www.facebook.com/abdullah0al0mamun';
+export const PROJECT_WHATSAPP_HANDLE = 'abdullah0al0mamun';
 export const PROJECT_YOUTUBE_HANDLE = '@bedeftup';
 export const PROJECT_YOUTUBE_URL = 'https://www.youtube.com/@bedeftup';
 
@@ -223,14 +251,14 @@ export const BREAK_SUGGESTIONS = [
 ];
 
 export const RANKS = [
-  { level: 1, name: 'Initiate 01', icon: <Droplets className="w-4 h-4" />, color: 'text-slate-400', bg: 'bg-slate-400/10', glow: 'shadow-slate-500/20' },
-  { level: 5, name: 'Code Breaker', icon: <Terminal className="w-4 h-4" />, color: 'text-emerald-400', bg: 'bg-emerald-400/10', glow: 'shadow-emerald-500/20' },
-  { level: 10, name: 'Quantum Quester', icon: <Cpu className="w-4 h-4" />, color: 'text-cyan-400', bg: 'bg-cyan-400/10', glow: 'shadow-cyan-500/20' },
-  { level: 20, name: 'Nebula Scholar', icon: <Sparkles className="w-4 h-4" />, color: 'text-sky-400', bg: 'bg-sky-400/10', glow: 'shadow-sky-500/20' },
-  { level: 35, name: 'Core Architect', icon: <Layout className="w-4 h-4" />, color: 'text-indigo-400', bg: 'bg-indigo-400/10', glow: 'shadow-indigo-500/20' },
-  { level: 50, name: 'Apex Predator', icon: <Zap className="w-4 h-4" />, color: 'text-purple-400', bg: 'bg-purple-400/10', glow: 'shadow-purple-500/20' },
-  { level: 75, name: 'Zenith Master', icon: <Crown className="w-4 h-4" />, color: 'text-amber-400', bg: 'bg-amber-400/10', glow: 'shadow-amber-500/20' },
-  { level: 100, name: 'Transcendant', icon: <InfinityIcon className="w-4 h-4" />, color: 'text-rose-400', bg: 'bg-rose-400/10', glow: 'shadow-rose-500/20' },
+  { level: 1, name: 'Learning Warrior', icon: <Droplets className="w-4 h-4" />, color: 'text-slate-400', bg: 'bg-slate-400/10', glow: 'shadow-slate-500/20' },
+  { level: 5, name: 'Steady Explorer', icon: <Terminal className="w-4 h-4" />, color: 'text-emerald-400', bg: 'bg-emerald-400/10', glow: 'shadow-emerald-500/20' },
+  { level: 10, name: 'Goal Seeker', icon: <Cpu className="w-4 h-4" />, color: 'text-cyan-400', bg: 'bg-cyan-400/10', glow: 'shadow-cyan-500/20' },
+  { level: 20, name: 'Focused Scholar', icon: <Sparkles className="w-4 h-4" />, color: 'text-sky-400', bg: 'bg-sky-400/10', glow: 'shadow-sky-500/20' },
+  { level: 35, name: 'Habit Architect', icon: <Layout className="w-4 h-4" />, color: 'text-indigo-400', bg: 'bg-indigo-400/10', glow: 'shadow-indigo-500/20' },
+  { level: 50, name: 'Master Learning Warrior', icon: <Zap className="w-4 h-4" />, color: 'text-purple-400', bg: 'bg-purple-400/10', glow: 'shadow-purple-500/20' },
+  { level: 75, name: 'Wisdom Mentor', icon: <Crown className="w-4 h-4" />, color: 'text-amber-400', bg: 'bg-amber-400/10', glow: 'shadow-amber-500/20' },
+  { level: 100, name: 'Legendary Learning Warrior', icon: <InfinityIcon className="w-4 h-4" />, color: 'text-rose-400', bg: 'bg-rose-400/10', glow: 'shadow-rose-500/20' },
 ];
 
 export const TABS = [

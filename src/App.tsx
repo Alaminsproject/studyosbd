@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import confetti from 'canvas-confetti';
 import { cn } from '@/lib/utils';
 import { INITIAL_STATE, RANKS, TABS } from '@/constants';
-import { UserState } from '@/types';
+import { ActiveFocusMission, FocusPreset, UserState } from '@/types';
 import { LevelUpOverlay } from '@/components/LevelUpOverlay';
 import { OfflineIndicator } from '@/components/OfflineIndicator';
 import { QuickTipsWidget, QuickTipsTab } from '@/components/QuickTipsWidget';
@@ -21,6 +21,8 @@ import {
 } from '@/lib/gamification';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { playPomodoroAlarm } from '@/lib/audioAlarm';
+import { CharacterOnboardingModal } from '@/components/character/CharacterOnboardingModal';
+import { findNewlyUnlockedCustomizations, getResolvedCharacterState } from '@/lib/characterSystem';
 
 function lazyWithRetry<P extends object>(
   importer: () => Promise<{ default: React.ComponentType<P> }>
@@ -107,9 +109,10 @@ const AnalyticsView = lazyWithRetry(() => import('@/components/views/AnalyticsVi
 const CommunityView = lazyWithRetry(() => import('@/components/views/CommunityView').then(m => ({ default: m.CommunityView })));
 const SettingsView = lazyWithRetry(() => import('@/components/views/SettingsView').then(m => ({ default: m.SettingsView })));
 const AppSettingsView = lazyWithRetry(() => import('@/components/views/AppSettingsView').then(m => ({ default: m.AppSettingsView })));
+const CharacterView = lazyWithRetry(() => import('@/components/views/CharacterView').then(m => ({ default: m.CharacterView })));
 
 export default function App() {
-  const { tr, formatMsg } = useLanguage();
+  const { language, tr, formatMsg } = useLanguage();
   const [user, setUser] = useState<UserState>(() => {
     try {
       const saved = localStorage.getItem('studyos_user_v2');
@@ -124,7 +127,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const previousTabRef = useRef('dashboard');
-  const [studySection, setStudySection] = useState<'syllabus' | 'routine' | 'extracurricular' | 'quiz'>('syllabus');
+  const [studySection, setStudySection] = useState<'planner' | 'syllabus' | 'routine' | 'extracurricular' | 'quiz'>('syllabus');
   const [notification, setNotification] = useState<{ message: string; type: 'xp' | 'info' | 'success' } | null>(null);
   const [levelUp, setLevelUp] = useState<number | null>(null);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
@@ -315,6 +318,30 @@ export default function App() {
     notify(formatMsg(tr.app.achievementUnlockedToast, { name: localizedName, xp: first.xp }), 'success');
   }, [user, notify, formatMsg, tr]);
 
+  // Detect newly unlocked character cosmetic customizations and notify encouragingly
+  useEffect(() => {
+    const charState = getResolvedCharacterState(user);
+    if (!charState.onboarded) return;
+    const newlyUnlocked = findNewlyUnlockedCustomizations(user);
+    if (newlyUnlocked.length === 0) return;
+
+    const newKeys = newlyUnlocked.map(item => item.key);
+    setUser(prev => {
+      const prevChar = getResolvedCharacterState(prev);
+      return {
+        ...prev,
+        character: {
+          ...prevChar,
+          seenUnlockIds: Array.from(new Set([...(prevChar.seenUnlockIds ?? []), ...newKeys])),
+        },
+      };
+    });
+
+    const firstItem = newlyUnlocked[0];
+    const itemName = language === 'bn' ? firstItem.nameBn : firstItem.nameEn;
+    notify(formatMsg(tr.character.newUnlockToast, { name: itemName }), 'success');
+  }, [user, language, notify, formatMsg, tr]);
+
   const stats = useMemo(() => {
     const level = Math.floor(user.xp / 1000) + 1;
     const progressToNextLevel = Math.floor((user.xp % 1000) / 10);
@@ -332,7 +359,7 @@ export default function App() {
     return { level, progressToNextLevel, studyHours, currentRank, overallProgress };
   }, [user]);
 
-  const openStudySection = useCallback((section: 'syllabus' | 'routine' | 'extracurricular' | 'quiz') => {
+  const openStudySection = useCallback((section: 'planner' | 'syllabus' | 'routine' | 'extracurricular' | 'quiz') => {
     setStudySection(section);
     setActiveTab('syllabus');
   }, []);
@@ -340,6 +367,39 @@ export default function App() {
   const openQuickTips = useCallback((tab: QuickTipsTab = 'howToUse') => {
     setQuickTipsCategory(tab);
     setIsQuickTipsOpen(true);
+  }, []);
+
+  const startMissionFocus = useCallback((mission: ActiveFocusMission) => {
+    const est = mission.estimatedMinutes || 15;
+    const preset: FocusPreset =
+      est <= 12 ? 'starter_10' : est <= 20 ? 'starter_15' : 'custom';
+    const durationSeconds =
+      preset === 'starter_10'
+        ? 10 * 60
+        : preset === 'starter_15'
+        ? 15 * 60
+        : Math.max(10, Math.min(180, est)) * 60;
+
+    setUser(prev => {
+      const matchedSubject = prev.subjects.find(
+        s => s.name.trim().toLowerCase() === mission.subject.trim().toLowerCase()
+      );
+      return {
+        ...prev,
+        activeTimer: {
+          endTime: null,
+          timeLeft: durationSeconds,
+          mode: 'study',
+          sessions: prev.activeTimer?.sessions ?? 0,
+          totalDuration: durationSeconds,
+          preset,
+          subjectId: matchedSubject?.id,
+          subjectName: matchedSubject?.name ?? mission.subject,
+          mission,
+        },
+      };
+    });
+    setActiveTab('focus');
   }, []);
 
   return (
@@ -373,9 +433,22 @@ export default function App() {
 
       <AnimatePresence>
         {levelUp && (
-          <LevelUpOverlay level={levelUp} onClose={() => setLevelUp(null)} />
+          <LevelUpOverlay
+            level={levelUp}
+            character={getResolvedCharacterState(user)}
+            onClose={() => setLevelUp(null)}
+          />
         )}
       </AnimatePresence>
+
+      {!user.character?.onboarded && (
+        <CharacterOnboardingModal
+          user={user}
+          setUser={setUser}
+          notify={notify}
+          setIsKeyboardVisible={setIsKeyboardVisible}
+        />
+      )}
 
       <header className="relative z-10 flex items-center justify-between gap-2 pb-3 mb-2 border-b border-white/10">
         <button
@@ -442,6 +515,7 @@ export default function App() {
                     setActiveTab={setActiveTab}
                     openStudySection={openStudySection}
                     openQuickTips={openQuickTips}
+                    onStartMissionFocus={startMissionFocus}
                     setUser={setUser}
                     setIsKeyboardVisible={setIsKeyboardVisible}
                     notify={notify}
@@ -456,6 +530,7 @@ export default function App() {
                     setIsKeyboardVisible={setIsKeyboardVisible}
                     activeSection={studySection}
                     setActiveSection={setStudySection}
+                    onStartMissionFocus={startMissionFocus}
                   />
                 )}
                 {activeTab === 'focus' && (
@@ -475,6 +550,16 @@ export default function App() {
                     addXp={addXp}
                     notify={notify}
                     stats={stats}
+                    setIsKeyboardVisible={setIsKeyboardVisible}
+                    onOpenCharacter={() => setActiveTab('character')}
+                  />
+                )}
+                {activeTab === 'character' && (
+                  <CharacterView
+                    user={user}
+                    setUser={setUser}
+                    onBack={() => setActiveTab('dashboard')}
+                    notify={notify}
                     setIsKeyboardVisible={setIsKeyboardVisible}
                   />
                 )}
@@ -529,7 +614,12 @@ export default function App() {
         activeCategory={quickTipsCategory}
         onSetOpen={setIsQuickTipsOpen}
         onSetCategory={setQuickTipsCategory}
-        hideFloatingButton={isKeyboardVisible || activeTab === 'app_settings'}
+        hideFloatingButton={
+          isKeyboardVisible ||
+          activeTab === 'app_settings' ||
+          activeTab === 'character' ||
+          !user.character?.onboarded
+        }
       />
     </div>
   );

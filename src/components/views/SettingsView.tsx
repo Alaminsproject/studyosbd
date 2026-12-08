@@ -1,19 +1,24 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  Check,
   Code2,
   Compass,
+  Copy,
   ExternalLink,
   Facebook,
   HeartHandshake,
   Info,
   Layers,
+  MessageCircle,
   Sparkles,
   User,
   Youtube,
 } from 'lucide-react';
 import {
   PROJECT_CONTACT_URL,
+  PROJECT_FACEBOOK_HANDLE,
+  PROJECT_WHATSAPP_HANDLE,
   PROJECT_YOUTUBE_HANDLE,
   PROJECT_YOUTUBE_URL,
 } from '@/constants';
@@ -23,6 +28,17 @@ import { GlassCard, ViewHeader } from '@/components/ui/GlassComponents';
 export const SettingsView = () => {
   const { tr } = useLanguage();
   const [avatarError, setAvatarError] = useState(false);
+  const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
+
+  const handleCopyWhatsapp = async () => {
+    try {
+      await navigator.clipboard.writeText(PROJECT_WHATSAPP_HANDLE);
+    } catch {
+      // Fallback ignored if clipboard unavailable
+    }
+    setCopiedWhatsapp(true);
+    window.setTimeout(() => setCopiedWhatsapp(false), 2000);
+  };
 
   return (
     <motion.div
@@ -56,7 +72,7 @@ export const SettingsView = () => {
         <p className="text-[11px] text-cyan-400 font-black tracking-wide mt-1">{tr.developer.role}</p>
         <p className="text-xs text-gray-300 mt-3 leading-relaxed max-w-sm mx-auto">{tr.developer.tagline}</p>
 
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <a
             href={PROJECT_CONTACT_URL}
             target="_blank"
@@ -64,9 +80,29 @@ export const SettingsView = () => {
             className="flex items-center justify-center gap-2 w-full py-3 px-3 bg-[#1877F2]/10 border border-[#1877F2]/25 rounded-2xl text-[#4ea1ff] font-black tracking-wide text-[11px] hover:bg-[#1877F2]/15 transition-colors min-h-[44px]"
           >
             <Facebook className="w-4 h-4 shrink-0" />
-            <span>{tr.developer.facebookBtn}</span>
+            <span className="truncate">
+              {tr.developer.facebookBtn} · {PROJECT_FACEBOOK_HANDLE}
+            </span>
             <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
           </a>
+
+          <button
+            type="button"
+            onClick={handleCopyWhatsapp}
+            className="flex items-center justify-center gap-2 w-full py-3 px-3 bg-emerald-500/10 border border-emerald-500/25 rounded-2xl text-emerald-300 font-black tracking-wide text-[11px] hover:bg-emerald-500/15 transition-colors min-h-[44px]"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              {copiedWhatsapp
+                ? tr.developer.copiedIdBadge
+                : `${tr.developer.whatsappBtn} · ${PROJECT_WHATSAPP_HANDLE}`}
+            </span>
+            {copiedWhatsapp ? (
+              <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+            ) : (
+              <Copy className="w-3 h-3 opacity-60 shrink-0" />
+            )}
+          </button>
 
           <a
             href={PROJECT_YOUTUBE_URL}
@@ -75,7 +111,7 @@ export const SettingsView = () => {
             className="flex items-center justify-center gap-2 w-full py-3 px-3 bg-red-500/10 border border-red-500/25 rounded-2xl text-red-300 font-black tracking-wide text-[11px] hover:bg-red-500/15 transition-colors min-h-[44px]"
           >
             <Youtube className="w-4 h-4 shrink-0" />
-            <span>
+            <span className="truncate">
               {tr.developer.youtubeBtn} {PROJECT_YOUTUBE_HANDLE}
             </span>
             <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
@@ -180,8 +216,16 @@ export const SettingsView = () => {
                 rel="noopener noreferrer"
                 className="font-bold text-[#4ea1ff] inline-flex items-center gap-1 hover:underline"
               >
-                {tr.developer.facebookLink} <ExternalLink className="w-3 h-3" />
+                {tr.developer.facebookLink} ({PROJECT_FACEBOOK_HANDLE}) <ExternalLink className="w-3 h-3" />
               </a>
+              <button
+                type="button"
+                onClick={handleCopyWhatsapp}
+                className="font-bold text-emerald-300 inline-flex items-center gap-1 hover:underline"
+              >
+                {tr.developer.whatsappLink} ({PROJECT_WHATSAPP_HANDLE})
+                {copiedWhatsapp ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              </button>
               <a
                 href={PROJECT_YOUTUBE_URL}
                 target="_blank"

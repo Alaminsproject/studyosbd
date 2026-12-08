@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BookOpen,
   CheckCircle2,
   Edit3,
   ExternalLink,
@@ -22,6 +23,8 @@ import {
 import { cn } from '@/lib/utils';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { GlassCard } from '@/components/ui/GlassComponents';
+import { StudyTaskAdminSection } from '@/components/views/StudyTaskAdminSection';
+import { AdminStudyTask } from '@/types';
 import {
   COMMUNITY_STATUSES,
   CommunityExtracurricularOpportunity,
@@ -58,7 +61,7 @@ import {
   upsertVolunteerActivityAdmin,
 } from '@/lib/communityBackend';
 
-type AdminSubTab = 'inbox' | 'matching' | 'opportunities' | 'extracurricular' | 'volunteer' | 'history';
+type AdminSubTab = 'inbox' | 'study_tasks' | 'matching' | 'opportunities' | 'extracurricular' | 'volunteer' | 'history';
 
 const mobileInputStyle: React.CSSProperties = {
   fontSize: '16px',
@@ -77,6 +80,7 @@ export const CommunityAdminPanel = ({
   historicalRecords,
   extracurricularOpportunities = [],
   sharedExtracurricularRecords = [],
+  studyTasks = [],
   onRefresh,
   notify,
   setIsKeyboardVisible,
@@ -93,6 +97,7 @@ export const CommunityAdminPanel = ({
   historicalRecords: CommunityHistoricalRecord[];
   extracurricularOpportunities?: CommunityExtracurricularOpportunity[];
   sharedExtracurricularRecords?: StudentExtracurricularRecord[];
+  studyTasks?: AdminStudyTask[];
   onRefresh: () => Promise<void> | void;
   notify: (msg: string, type?: 'xp' | 'info' | 'success') => void;
   setIsKeyboardVisible?: (visible: boolean) => void;
@@ -515,10 +520,11 @@ export const CommunityAdminPanel = ({
       </GlassCard>
 
       {/* Admin Sub-tabs */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div className="grid grid-cols-2 gap-1.5">
         {(
           [
             { id: 'inbox', label: `${tr.community.admin.subTabs.inbox} (${submissions.length})`, icon: Inbox },
+            { id: 'study_tasks', label: `${tr.planner.admin.tabLabel} (${studyTasks.length})`, icon: BookOpen },
             { id: 'matching', label: tr.community.admin.subTabs.matching, icon: GitMerge },
             { id: 'opportunities', label: tr.community.admin.subTabs.opportunities, icon: Sparkles },
             { id: 'extracurricular', label: tr.community.admin.subTabs.extracurricular, icon: Trophy },
@@ -531,14 +537,14 @@ export const CommunityAdminPanel = ({
             type="button"
             onClick={() => setAdminTab(tab.id)}
             className={cn(
-              'flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold border whitespace-nowrap shrink-0 min-h-[40px]',
+              'flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-bold border min-h-[40px] text-left transition-colors',
               adminTab === tab.id
                 ? 'neon-bg-cyan text-black border-cyan-300'
                 : 'glass border-white/10 text-gray-300'
             )}
           >
-            <tab.icon className="w-3.5 h-3.5" />
-            <span>{tab.label}</span>
+            <tab.icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="leading-tight truncate">{tab.label}</span>
           </button>
         ))}
       </div>
@@ -546,12 +552,12 @@ export const CommunityAdminPanel = ({
       {/* ADMIN TAB 1: INBOX */}
       {adminTab === 'inbox' && (
         <div className="space-y-3">
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setStatusFilter('All')}
               className={cn(
-                'px-2.5 py-1.5 rounded-lg text-[10px] font-bold border whitespace-nowrap shrink-0',
+                'px-2.5 py-1.5 rounded-lg text-[10px] font-bold border min-h-[34px]',
                 statusFilter === 'All' ? 'bg-cyan-400/20 border-cyan-400/40 text-cyan-200' : 'glass border-white/10 text-gray-400'
               )}
             >
@@ -563,7 +569,7 @@ export const CommunityAdminPanel = ({
                 type="button"
                 onClick={() => setStatusFilter(st)}
                 className={cn(
-                  'px-2.5 py-1.5 rounded-lg text-[10px] font-bold border whitespace-nowrap shrink-0',
+                  'px-2.5 py-1.5 rounded-lg text-[10px] font-bold border min-h-[34px]',
                   statusFilter === st ? 'bg-cyan-400/20 border-cyan-400/40 text-cyan-200' : 'glass border-white/10 text-gray-400'
                 )}
               >
@@ -1639,6 +1645,18 @@ export const CommunityAdminPanel = ({
             </GlassCard>
           ))}
         </div>
+      )}
+      {/* ADMIN TAB: STUDY TASK MANAGEMENT */}
+      {adminTab === 'study_tasks' && (
+        <StudyTaskAdminSection
+          isFirebaseReady={isFirebaseReady}
+          canOperate={canOperate}
+          currentUid={currentUid}
+          studyTasks={studyTasks}
+          onRefresh={onRefresh}
+          notify={notify}
+          setIsKeyboardVisible={setIsKeyboardVisible}
+        />
       )}
     </div>
   );

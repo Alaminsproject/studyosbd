@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Trash2,
@@ -19,13 +19,24 @@ import {
   Play,
   RefreshCcw,
   AlertTriangle,
+  Check,
+  CalendarCheck,
 } from 'lucide-react';
 import { differenceInDays, isAfter, parseISO, subDays } from 'date-fns';
 import { cn } from '@/lib/utils';
-import { ACHIEVEMENTS } from '@/constants';
-import { UserState } from '@/types';
-import { getLocalDateKey } from '@/lib/gamification';
+import { ACHIEVEMENTS, STUDENT_GRADES } from '@/constants';
+import { ActiveFocusMission, AdminStudyTask, UserState } from '@/types';
+import { getLocalDateKey, MAX_DAILY_SETUP_XP_COUNT } from '@/lib/gamification';
+import {
+  getCharacterDisplayName,
+  getCharacterEncouragement,
+  getCharacterStage,
+  getResolvedCharacterState,
+} from '@/lib/characterSystem';
+import { fetchPublishedStudyTasks } from '@/lib/studyTasksBackend';
+import { buildWeeklyStudyPlan } from '@/lib/studyPlannerEngine';
 import { GlassCard } from '@/components/ui/GlassComponents';
+import { CharacterAvatar } from '@/components/character/CharacterAvatar';
 import { LiveCountdown } from '@/components/LiveCountdown';
 import { QuestSystem } from '@/components/QuestSystem';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
@@ -67,6 +78,7 @@ export const Dashboard = ({
   setActiveTab,
   openStudySection,
   openQuickTips,
+  onStartMissionFocus,
   setUser,
   setIsKeyboardVisible,
   notify,
@@ -75,8 +87,9 @@ export const Dashboard = ({
   stats: any;
   addXp: (amount: number, reason: string, countsForStreak?: boolean) => void;
   setActiveTab: (tab: string) => void;
-  openStudySection?: (section: 'syllabus' | 'routine' | 'extracurricular' | 'quiz') => void;
+  openStudySection?: (section: 'planner' | 'syllabus' | 'routine' | 'extracurricular' | 'quiz') => void;
   openQuickTips?: (tab?: QuickTipsTab) => void;
+  onStartMissionFocus?: (mission: ActiveFocusMission) => void;
   setUser: React.Dispatch<React.SetStateAction<UserState>>;
   setIsKeyboardVisible: (visible: boolean) => void;
   notify: (message: string, type?: 'xp' | 'info' | 'success') => void;
@@ -94,6 +107,69 @@ export const Dashboard = ({
   const [showReflections, setShowReflections] = useState(false);
 
   const todayKey = getLocalDateKey();
+  const activeGrade = user.profile?.grade || '';
+  const [publishedClassTasks, setPublishedClassTasks] = useState<AdminStudyTask[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const targetGrade = activeGrade || STUDENT_GRADES[3] || 'SSC (Class 9-10)';
+    fetchPublishedStudyTasks(targetGrade)
+      .then(res => {
+        if (active) setPublishedClassTasks(res.tasks);
+      })
+      .catch(() => {
+        if (active) setPublishedClassTasks([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeGrade]);
+
+  const weeklyPlanPreview = useMemo(
+    () => buildWeeklyStudyPlan(publishedClassTasks, user.studyPlanner, todayKey),
+    [publishedClassTasks, user.studyPlanner, todayKey]
+  );
+
+  const toggleDashboardPlannerTask = (task: AdminStudyTask) => {
+    const existing = user.studyPlanner?.completedTasks?.[task.id];
+    const awardedIds = user.studyPlanner?.xpAwardedTaskIds ?? [];
+    const isNowCompleting = !existing;
+    const shouldAwardXp = isNowCompleting && !existing?.xpAwarded && !awardedIds.includes(task.id);
+
+    setUser(prev => {
+      const prevPlanner = prev.studyPlanner ?? {
+        dailyAvailableMinutes: 90,
+        placements: {},
+        completedTasks: {},
+        xpAwardedTaskIds: [],
+        examPlan: null,
+      };
+      const prevAwarded = prevPlanner.xpAwardedTaskIds ?? [];
+      const nextCompleted = { ...prevPlanner.completedTasks };
+      if (isNowCompleting) {
+        nextCompleted[task.id] = { completedAt: new Date().toISOString(), xpAwarded: true };
+      } else {
+        delete nextCompleted[task.id];
+      }
+      const nextAwardedIds =
+        isNowCompleting && !prevAwarded.includes(task.id)
+          ? [...prevAwarded, task.id]
+          : prevAwarded;
+      return {
+        ...prev,
+        studyPlanner: {
+          ...prevPlanner,
+          completedTasks: nextCompleted,
+          xpAwardedTaskIds: nextAwardedIds,
+        },
+      };
+    });
+
+    if (shouldAwardXp) {
+      addXp(25, `${tr.planner.today.taskCompletedReason}: ${task.title}`, true);
+    }
+  };
+
   const displayName = user.profile?.displayName?.trim() || tr.dashboard.defaultName;
   const localizedGrade = user.profile?.grade ? (tr.analytics.grades[user.profile.grade] ?? user.profile.grade) : '';
   const localizedBoard = user.profile?.board ? (tr.analytics.boards[user.profile.board] ?? user.profile.board) : '';
@@ -175,6 +251,14 @@ export const Dashboard = ({
       .slice(0, 4);
   }, [user.achievements, user.achievementDates]);
 
+  const completedTasksToday = useMemo(() => {
+    return user.tasks.filter(t => {
+      if (!t.completed || !t.completedAt) return false;
+      const d = new Date(t.completedAt);
+      return !Number.isNaN(d.getTime()) && getLocalDateKey(d) === todayKey;
+    }).length;
+  }, [user.tasks, todayKey]);
+
   const reflections = user.reflections ?? [];
 
   const handleMissionTypeChange = (val: string) => {
@@ -222,8 +306,30 @@ export const Dashboard = ({
       type: examMissionType,
     };
 
-    setUser(prev => ({ ...prev, examRoutine: [...prev.examRoutine, newItem] }));
-    addXp(40, tr.dashboard.examScheduledReason, false);
+    const charState = getResolvedCharacterState(user);
+    const setupCountToday =
+      charState.lastDailySetupXpDate === todayKey ? (charState.dailySetupXpCount ?? 0) : 0;
+    const canAwardSetupXp = setupCountToday < MAX_DAILY_SETUP_XP_COUNT;
+
+    setUser(prev => {
+      const prevChar = getResolvedCharacterState(prev);
+      const prevCount =
+        prevChar.lastDailySetupXpDate === todayKey ? (prevChar.dailySetupXpCount ?? 0) : 0;
+      return {
+        ...prev,
+        examRoutine: [...prev.examRoutine, newItem],
+        character: canAwardSetupXp
+          ? {
+              ...prevChar,
+              lastDailySetupXpDate: todayKey,
+              dailySetupXpCount: prevCount + 1,
+            }
+          : prevChar,
+      };
+    });
+    if (canAwardSetupXp) {
+      addXp(40, tr.dashboard.examScheduledReason, false);
+    }
     setExamMissionType('');
     setExamSubjectName('');
     setIsCustomType(false);
@@ -283,23 +389,26 @@ export const Dashboard = ({
               {tr.dashboard.visionTagline}
             </p>
           </div>
-          <div className="relative shrink-0 pt-0.5">
-            <motion.div
-              animate={{ rotate: 360 }}
-              transition={{ duration: 18, repeat: Infinity, ease: 'linear' }}
-              className="absolute -inset-2 bg-gradient-to-tr from-cyan-400 via-indigo-500 to-purple-600 rounded-3xl blur-md opacity-35"
+          <button
+            type="button"
+            onClick={() => setActiveTab('character')}
+            aria-label={tr.character.screenTitle}
+            className="relative shrink-0 pt-0.5 group focus:outline-none"
+          >
+            <CharacterAvatar
+              characterId={getResolvedCharacterState(user).selectedCharacterId}
+              outfit={getResolvedCharacterState(user).outfit}
+              accessory={getResolvedCharacterState(user).accessory}
+              background={getResolvedCharacterState(user).background}
+              pose={getResolvedCharacterState(user).pose}
+              level={stats.level}
+              size="sm"
+              className="group-hover:scale-105 transition-transform"
             />
-            <div className="relative z-10 w-14 h-14 sm:w-16 sm:h-16 rounded-[1.35rem] sm:rounded-[1.5rem] p-1 glass flex items-center justify-center shadow-xl border border-white/25 bg-slate-950/70 overflow-hidden">
-              <img
-                src="/logo.png"
-                alt="StudyOS"
-                className="w-full h-full object-contain rounded-xl sm:rounded-2xl drop-shadow-[0_4px_12px_rgba(34,211,238,0.45)]"
-              />
-            </div>
             <div className="absolute -bottom-1 -right-1 glass border border-cyan-400/60 bg-slate-900/90 rounded-md sm:rounded-lg px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-black text-white shadow-lg z-20">
               {tr.dashboard.lvlShort} {stats.level}
             </div>
-          </div>
+          </button>
         </div>
 
         <div className="mt-6 space-y-2">
@@ -332,12 +441,54 @@ export const Dashboard = ({
         </div>
       </section>
 
-      {/* TODAY OVERVIEW & QUICK ACTIONS */}
+      {/* MY CHARACTER COMPACT JOURNEY CARD */}
+      {(() => {
+        const charState = getResolvedCharacterState(user);
+        const charName = getCharacterDisplayName(charState, language);
+        const stage = getCharacterStage(stats.level);
+        const encouragement = getCharacterEncouragement(user, language);
+        return (
+          <section className="px-1">
+            <GlassCard className="p-3.5 border-purple-400/25 flex items-center gap-3">
+              <CharacterAvatar
+                characterId={charState.selectedCharacterId}
+                outfit={charState.outfit}
+                accessory={charState.accessory}
+                background={charState.background}
+                pose={charState.pose}
+                level={stats.level}
+                size="sm"
+                animated={false}
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10px] font-black text-cyan-300">{tr.character.dashboardCardTitle}</span>
+                  <span className="text-gray-500">·</span>
+                  <span className="text-[10px] font-bold text-amber-300">
+                    {stage.badgeIcon} {language === 'bn' ? stage.nameBn : stage.nameEn}
+                  </span>
+                </div>
+                <p className="text-xs font-black text-white truncate">{charName}</p>
+                <p className="text-[10px] text-gray-300 leading-snug line-clamp-2">{encouragement}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('character')}
+                className="px-3 py-2.5 min-h-[44px] rounded-xl glass border border-cyan-400/35 text-cyan-300 text-[11px] font-black shrink-0 hover:bg-cyan-400/10 transition-colors"
+              >
+                {tr.character.dashboardCardCta}
+              </button>
+            </GlassCard>
+          </section>
+        );
+      })()}
+
+      {/* LEARNING JOURNEY & TODAY OVERVIEW */}
       <section className="px-1 space-y-3">
         <GlassCard className="p-4 border-white/10 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-black text-cyan-400">{tr.dashboard.todayOverviewTitle}</h3>
+              <h3 className="text-xs font-black text-cyan-400">{tr.dashboard.journeyTitle}</h3>
               <p className="text-xs text-gray-300 mt-0.5">
                 <span className="font-black text-white">{todayHours}{tr.common.hoursShort}</span>{' '}
                 {formatMsg(tr.dashboard.todayFocusLabel, { goal: dailyStudyTarget })}
@@ -376,6 +527,31 @@ export const Dashboard = ({
             />
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-300">
+            <span>{formatMsg(tr.dashboard.journeyTasksToday, { done: completedTasksToday })}</span>
+            <button
+              type="button"
+              onClick={() => setActiveTab('analytics')}
+              className="text-amber-300 font-bold hover:text-amber-200 transition-colors"
+            >
+              {formatMsg(tr.dashboard.journeyMilestones, {
+                unlocked: user.achievements.length,
+                total: ACHIEVEMENTS.length,
+              })}
+            </button>
+          </div>
+
+          <p className="text-[11px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-2 leading-relaxed">
+            {user.streak > 0
+              ? formatMsg(tr.dashboard.journeyStreakActive, { streak: user.streak })
+              : tr.dashboard.journeyFreshStart}
+            {user.streakFreezeCount > 0 && (
+              <span className="text-cyan-300/90 font-semibold">
+                {' '}· {formatMsg(tr.dashboard.journeyFreezeProtected, { count: user.streakFreezeCount })}
+              </span>
+            )}
+          </p>
+
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -394,6 +570,138 @@ export const Dashboard = ({
               <span className="truncate">{tr.dashboard.dailyQuizShortcut}</span>
             </button>
           </div>
+        </GlassCard>
+      </section>
+
+      {/* TODAY FOCUS CARD (আজ কী পড়ব?) */}
+      <section className="px-1">
+        <GlassCard className="p-4 border-cyan-400/20 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-xs font-black text-cyan-300 flex items-center gap-1.5">
+                <CalendarCheck className="w-4 h-4 shrink-0" />
+                <span>{tr.planner.dashboardCard.title}</span>
+              </h3>
+              <p className="text-[11px] text-gray-400 mt-0.5">{tr.planner.dashboardCard.subtitle}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => (openStudySection ? openStudySection('planner') : setActiveTab('syllabus'))}
+              className="px-2.5 py-1.5 glass border border-cyan-400/30 rounded-xl text-[10px] font-black text-cyan-300 shrink-0"
+            >
+              {tr.planner.dashboardCard.viewAllBtn}
+            </button>
+          </div>
+
+          {!activeGrade && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] text-gray-300">{tr.planner.dashboardCard.selectClassPrompt}</p>
+              <select
+                value=""
+                onChange={e => {
+                  const chosen = e.target.value;
+                  if (!chosen) return;
+                  setUser(prev => ({
+                    ...prev,
+                    profile: {
+                      displayName: prev.profile?.displayName ?? '',
+                      board: prev.profile?.board ?? '',
+                      grade: chosen,
+                      academicYear: prev.profile?.academicYear ?? '',
+                    },
+                  }));
+                }}
+                style={{ fontSize: '16px' }}
+                className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white text-xs outline-none focus:border-cyan-400"
+              >
+                <option value="">{tr.planner.classSelectorLabel}</option>
+                {STUDENT_GRADES.map(g => (
+                  <option key={g} value={g} className="bg-slate-900 text-white">
+                    {tr.analytics.grades[g] ?? g}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {weeklyPlanPreview.todayItems.length === 0 ? (
+            <p className="text-[11px] text-gray-400 leading-relaxed">
+              {formatMsg(tr.planner.dashboardCard.emptyForClass, {
+                grade:
+                  tr.analytics.grades[activeGrade || STUDENT_GRADES[3]] ??
+                  (activeGrade || STUDENT_GRADES[3]),
+              })}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {weeklyPlanPreview.todayItems.slice(0, 3).map(item => (
+                <div
+                  key={item.task.id}
+                  className={cn(
+                    'flex items-start gap-2.5 p-2.5 rounded-xl border transition-colors',
+                    item.completed
+                      ? 'bg-emerald-500/10 border-emerald-400/30'
+                      : 'bg-white/[0.03] border-white/10'
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleDashboardPlannerTask(item.task)}
+                    className={cn(
+                      'w-6 h-6 rounded-md flex items-center justify-center shrink-0 mt-0.5',
+                      item.completed
+                        ? 'bg-emerald-500 text-white'
+                        : 'border-2 border-white/30 bg-white/5 hover:border-cyan-400'
+                    )}
+                    aria-label={item.completed ? tr.planner.today.completedBadge : tr.planner.today.markDoneBtn}
+                  >
+                    {item.completed && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <p className={cn('text-xs font-bold truncate', item.completed ? 'line-through text-emerald-200' : 'text-white')}>
+                      {item.task.title}
+                    </p>
+                    <p className="text-[10px] text-gray-400 truncate">
+                      {item.task.subject} • {item.preferredTime} • {item.task.estimatedMinutes} {tr.planner.cardLabels.minutesUnit}
+                    </p>
+                  </div>
+                  {!item.completed && onStartMissionFocus && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onStartMissionFocus({
+                          taskId: item.task.id,
+                          kind: 'weekly_task',
+                          title: item.task.title,
+                          subject: item.task.subject,
+                          topic: item.task.topic,
+                          targetAmount: item.task.targetAmount,
+                          instructions: item.task.instructions,
+                          steps: item.task.steps,
+                          estimatedMinutes: item.task.estimatedMinutes,
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-xl bg-cyan-400/15 border border-cyan-400/35 text-cyan-200 hover:bg-cyan-400/25 text-[10px] font-black inline-flex items-center gap-1 shrink-0 min-h-[34px] transition-colors"
+                    >
+                      <Play className="w-3 h-3 shrink-0 fill-current" />
+                      <span>{tr.planner.focusMission.focusNowShort}</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+              {weeklyPlanPreview.todayItems.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => (openStudySection ? openStudySection('planner') : setActiveTab('syllabus'))}
+                  className="text-[11px] font-bold text-cyan-300 hover:underline"
+                >
+                  {formatMsg(tr.planner.dashboardCard.moreTasksLine, {
+                    count: weeklyPlanPreview.todayItems.length - 3,
+                  })}
+                </button>
+              )}
+            </div>
+          )}
         </GlassCard>
       </section>
 

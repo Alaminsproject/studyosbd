@@ -42,7 +42,13 @@ import {
   STUDENT_GRADES,
 } from '@/constants';
 import { AchievementCategory, LocalSupportDraft, UserState } from '@/types';
-import { getAchievementProgress, getLocalDateKey } from '@/lib/gamification';
+import { getAchievementProgress, getLocalDateKey, MAX_DAILY_REVIEW_XP_COUNT } from '@/lib/gamification';
+import {
+  getCharacterDisplayName,
+  getCharacterStage,
+  getResolvedCharacterState,
+} from '@/lib/characterSystem';
+import { CharacterAvatar } from '@/components/character/CharacterAvatar';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { GlassCard, ViewHeader } from '@/components/ui/GlassComponents';
 
@@ -55,6 +61,7 @@ export const AnalyticsView = ({
   notify,
   stats,
   setIsKeyboardVisible,
+  onOpenCharacter,
 }: {
   user: UserState;
   setUser: React.Dispatch<React.SetStateAction<UserState>>;
@@ -62,6 +69,7 @@ export const AnalyticsView = ({
   notify: (message: string, type?: 'xp' | 'info' | 'success') => void;
   stats: any;
   setIsKeyboardVisible?: (visible: boolean) => void;
+  onOpenCharacter?: () => void;
 }) => {
   const { language, tr, formatMsg } = useLanguage();
   const [section, setSection] = useState<StatsSubSection>('overview');
@@ -159,26 +167,46 @@ export const AnalyticsView = ({
   }, [user.subjects]);
 
   const markChapterReviewed = (subjectId: string, chapterId: string, chapterName: string) => {
-    setUser(prev => ({
-      ...prev,
-      subjects: prev.subjects.map(s =>
-        s.id === subjectId
+    const todayKey = getLocalDateKey();
+    const charState = getResolvedCharacterState(user);
+    const reviewsToday =
+      charState.lastDailyReviewXpDate === todayKey ? (charState.dailyReviewXpCount ?? 0) : 0;
+    const canAwardReviewXp = reviewsToday < MAX_DAILY_REVIEW_XP_COUNT;
+
+    setUser(prev => {
+      const prevChar = getResolvedCharacterState(prev);
+      const prevCount =
+        prevChar.lastDailyReviewXpDate === todayKey ? (prevChar.dailyReviewXpCount ?? 0) : 0;
+      return {
+        ...prev,
+        subjects: prev.subjects.map(s =>
+          s.id === subjectId
+            ? {
+                ...s,
+                chapters: s.chapters.map(c =>
+                  c.id === chapterId
+                    ? {
+                        ...c,
+                        lastReviewedAt: new Date().toISOString(),
+                        reviewCount: (c.reviewCount ?? 0) + 1,
+                      }
+                    : c
+                ),
+              }
+            : s
+        ),
+        character: canAwardReviewXp
           ? {
-              ...s,
-              chapters: s.chapters.map(c =>
-                c.id === chapterId
-                  ? {
-                      ...c,
-                      lastReviewedAt: new Date().toISOString(),
-                      reviewCount: (c.reviewCount ?? 0) + 1,
-                    }
-                  : c
-              ),
+              ...prevChar,
+              lastDailyReviewXpDate: todayKey,
+              dailyReviewXpCount: prevCount + 1,
             }
-          : s
-      ),
-    }));
-    addXp(15, formatMsg(tr.analytics.reviewedReason, { chapter: chapterName }));
+          : prevChar,
+      };
+    });
+    if (canAwardReviewXp) {
+      addXp(15, formatMsg(tr.analytics.reviewedReason, { chapter: chapterName }));
+    }
     notify(formatMsg(tr.analytics.reviewedToast, { chapter: chapterName }), 'success');
   };
 
@@ -356,6 +384,7 @@ export const AnalyticsView = ({
                     {tr.analytics.currentRank}
                   </p>
                   <h3 className="text-xl font-bold tracking-tight truncate">{localizedCurrentRank}</h3>
+                  <p className="text-[11px] text-gray-300 mt-0.5 leading-snug">{tr.analytics.journeyMotto}</p>
                 </div>
               </div>
 
@@ -414,9 +443,14 @@ export const AnalyticsView = ({
                   {completedActivities}/{activityCount}
                 </span>
               </div>
-              <div className="glass rounded-xl p-3 flex justify-between items-center gap-2 col-span-2">
-                <span className="text-gray-400 truncate">{tr.analytics.streakFreezes}</span>
-                <span className="font-bold text-cyan-400 shrink-0">{user.streakFreezeCount}</span>
+              <div className="glass rounded-xl p-3 space-y-1 col-span-2">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-gray-400 truncate">{tr.analytics.streakFreezes}</span>
+                  <span className="font-bold text-cyan-400 shrink-0">{user.streakFreezeCount}</span>
+                </div>
+                <p className="text-[10px] text-gray-400 leading-snug">
+                  {tr.analytics.streakSupportNote}
+                </p>
               </div>
             </div>
           </GlassCard>
@@ -708,6 +742,43 @@ export const AnalyticsView = ({
       {/* SECTION 2: STUDENT INFORMATION MANAGEMENT */}
       {section === 'student' && (
         <div className="space-y-6">
+          {/* Character Card in Profile */}
+          {(() => {
+            const charState = getResolvedCharacterState(user);
+            const charName = getCharacterDisplayName(charState, language);
+            const stage = getCharacterStage(stats.level);
+            return (
+              <GlassCard className="p-4 border-cyan-400/25 flex items-center gap-3.5">
+                <CharacterAvatar
+                  characterId={charState.selectedCharacterId}
+                  outfit={charState.outfit}
+                  accessory={charState.accessory}
+                  background={charState.background}
+                  pose={charState.pose}
+                  level={stats.level}
+                  size="sm"
+                  animated={false}
+                />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <h3 className="text-xs font-black text-white">{tr.character.profileSectionTitle}</h3>
+                  <p className="text-[11px] font-bold text-cyan-300 truncate">
+                    {charName} · {stage.badgeIcon} {language === 'bn' ? stage.nameBn : stage.nameEn}
+                  </p>
+                  <p className="text-[10px] text-gray-400 leading-snug">{tr.character.profileSectionSub}</p>
+                  {onOpenCharacter && (
+                    <button
+                      type="button"
+                      onClick={onOpenCharacter}
+                      className="mt-2 px-3 py-2 min-h-[40px] rounded-xl glass border border-cyan-400/35 text-cyan-300 text-[11px] font-black hover:bg-cyan-400/10 transition-colors"
+                    >
+                      {tr.character.profileChangeBtn}
+                    </button>
+                  )}
+                </div>
+              </GlassCard>
+            );
+          })()}
+
           {/* Optional Student Profile */}
           <GlassCard className="p-4 border-white/10 space-y-4">
             <div className="flex items-center gap-2.5">

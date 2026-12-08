@@ -1,264 +1,68 @@
 {
   "entities": {
+    "AdminStudyTask": {
+      "id": "string",
+      "classLevel": "string",
+      "subject": "string",
+      "topic": "string",
+      "title": "string",
+      "instructions": "string",
+      "targetAmount": "string?",
+      "recommendedDay": "string",
+      "recommendedDate": "string?",
+      "estimatedMinutes": "number",
+      "priority": "string?",
+      "steps": "array?",
+      "published": "boolean",
+      "createdAt": "string",
+      "updatedAt": "string",
+      "createdByUid": "string?"
+    },
     "CommunitySubmission": {
-      "title": "CommunitySubmission",
-      "description": "Private community request, donation offer, or volunteer signup metadata without PII.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": {
-          "type": "string",
-          "enum": ["book_donation", "book_request", "educational_assistance", "other_donation", "volunteer_join"]
-        },
-        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "description": { "type": "string", "minLength": 5, "maxLength": 1500 },
-        "classLevelOrCategory": { "type": "string", "maxLength": 80 },
-        "subjectOrItem": { "type": "string", "maxLength": 120 },
-        "quantityLabel": { "type": "string", "maxLength": 60 },
-        "districtOrArea": { "type": "string", "maxLength": 100 },
-        "status": {
-          "type": "string",
-          "enum": ["Pending", "Under Review", "Approved", "Matched", "In Progress", "Fulfilled", "Rejected", "Cancelled"]
-        },
-        "matchedSubmissionId": { "type": "string", "maxLength": 80 },
-        "matchedSummary": { "type": "string", "maxLength": 200 },
-        "adminNote": { "type": "string", "maxLength": 500 },
-        "submittedByUid": { "type": "string", "maxLength": 128 },
-        "submitterType": { "type": "string", "enum": ["guest", "authenticated"] },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
-      },
-      "required": ["id", "type", "title", "description", "status", "submitterType", "createdAt", "updatedAt"]
+      "id": "string",
+      "type": "string",
+      "title": "string",
+      "description": "string",
+      "classLevelOrCategory": "string?",
+      "subjectOrItem": "string?",
+      "quantityLabel": "string?",
+      "districtOrArea": "string?",
+      "status": "string",
+      "submitterType": "string",
+      "submittedByUid": "string?",
+      "createdAt": "string",
+      "updatedAt": "string"
     },
-    "CommunitySubmissionContact": {
-      "title": "CommunitySubmissionContact",
-      "description": "Strictly isolated PII contact information accessible only to authorized admins and the authenticated submitter.",
-      "type": "object",
-      "properties": {
-        "contactName": { "type": "string", "minLength": 2, "maxLength": 100 },
-        "phone": { "type": "string", "maxLength": 40 },
-        "email": { "type": "string", "maxLength": 120 },
-        "address": { "type": "string", "maxLength": 240 },
-        "preferredContactMethod": { "type": "string", "enum": ["phone", "whatsapp", "email", "other"] },
-        "submittedByUid": { "type": "string", "maxLength": 128 },
-        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
-      },
-      "required": ["contactName", "preferredContactMethod", "updatedAt"]
-    },
-    "CommunityPublicListing": {
-      "title": "CommunityPublicListing",
-      "description": "Admin-approved, anonymized public book donation/request listing with zero PII.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["book_donation", "book_request"] },
-        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "subjectOrItem": { "type": "string", "maxLength": 120 },
-        "classLevelOrCategory": { "type": "string", "maxLength": 80 },
-        "quantityLabel": { "type": "string", "maxLength": 60 },
-        "districtOrArea": { "type": "string", "maxLength": 100 },
-        "status": {
-          "type": "string",
-          "enum": ["Approved", "Matched", "In Progress", "Fulfilled"]
-        },
-        "sourceSubmissionId": { "type": "string", "maxLength": 80 },
-        "published": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
-      },
-      "required": ["id", "type", "title", "status", "published", "createdAt", "updatedAt"]
-    },
-    "CommunityOpportunity": {
-      "title": "CommunityOpportunity",
-      "description": "Admin-curated scholarship, course, competition, volunteering, or internship opportunity.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
-        "titleBn": { "type": "string", "maxLength": 160 },
-        "category": {
-          "type": "string",
-          "enum": ["scholarship", "course", "competition", "volunteering", "internship", "other"]
-        },
-        "organization": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "deadline": { "type": "string", "maxLength": 60 },
-        "eligibility": { "type": "string", "maxLength": 200 },
-        "summary": { "type": "string", "minLength": 5, "maxLength": 1000 },
-        "summaryBn": { "type": "string", "maxLength": 1000 },
-        "applyUrl": { "type": "string", "maxLength": 300, "pattern": "^https?://.+" },
-        "status": {
-          "type": "string",
-          "enum": ["Approved", "In Progress", "Fulfilled", "Cancelled"]
-        },
-        "published": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
-      },
-      "required": ["id", "title", "category", "organization", "summary", "status", "published", "createdAt", "updatedAt"]
-    },
-    "CommunityVolunteerActivity": {
-      "title": "CommunityVolunteerActivity",
-      "description": "Volunteer initiative published by StudyOS moderators.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
-        "titleBn": { "type": "string", "maxLength": 160 },
-        "description": { "type": "string", "minLength": 5, "maxLength": 1200 },
-        "descriptionBn": { "type": "string", "maxLength": 1200 },
-        "area": { "type": "string", "maxLength": 100 },
-        "scheduleText": { "type": "string", "maxLength": 100 },
-        "neededVolunteersText": { "type": "string", "maxLength": 80 },
-        "status": {
-          "type": "string",
-          "enum": ["Pending", "Under Review", "Approved", "Matched", "In Progress", "Fulfilled", "Rejected", "Cancelled"]
-        },
-        "published": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
-      },
-      "required": ["id", "title", "description", "status", "published", "createdAt", "updatedAt"]
-    },
-    "CommunityHistoricalRecord": {
-      "title": "CommunityHistoricalRecord",
-      "description": "Admin-managed historical record of past community contributions; unverified until explicitly reviewed.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
-        "category": {
-          "type": "string",
-          "enum": ["book_donation", "educational_assistance", "other_donation", "volunteer_activity", "opportunity_support", "other"]
-        },
-        "description": { "type": "string", "minLength": 5, "maxLength": 1500 },
-        "activityDate": { "type": "string", "maxLength": 40 },
-        "quantityText": { "type": "string", "maxLength": 80 },
-        "beneficiariesText": { "type": "string", "maxLength": 100 },
-        "locationText": { "type": "string", "maxLength": 100 },
-        "evidenceNote": { "type": "string", "maxLength": 400 },
-        "verificationStatus": { "type": "string", "enum": ["unverified", "reviewed_verified"] },
-        "status": {
-          "type": "string",
-          "enum": ["Pending", "Under Review", "Approved", "Matched", "In Progress", "Fulfilled", "Rejected", "Cancelled"]
-        },
-        "published": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "reviewedAt": { "type": "string", "maxLength": 40 },
-        "reviewedByUid": { "type": "string", "maxLength": 128 }
-      },
-      "required": ["id", "title", "category", "description", "verificationStatus", "status", "published", "createdAt", "updatedAt"]
-    },
-    "CommunityAdmin": {
-      "title": "CommunityAdmin",
-      "description": "Allowlisted StudyOS administrator role document keyed by Firebase Auth UID.",
-      "type": "object",
-      "properties": {
-        "uid": { "type": "string", "maxLength": 128 },
-        "email": { "type": "string", "maxLength": 120 },
-        "role": { "type": "string", "enum": ["admin", "moderator"] },
-        "active": { "type": "boolean" }
-      },
-      "required": ["uid", "role", "active"]
-    },
-    "CommunityExtracurricularOpportunity": {
-      "title": "CommunityExtracurricularOpportunity",
-      "description": "Admin-managed competition, club, event/workshop, or leadership opportunity.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
-        "titleBn": { "type": "string", "maxLength": 160 },
-        "opportunityType": { "type": "string", "enum": ["competition", "club", "event_workshop", "leadership"] },
-        "category": {
-          "type": "string",
-          "enum": ["science_fair", "olympiad", "debate", "quiz", "cultural", "sports", "programming", "robotics", "social_org", "seminar_workshop", "training_camp", "conference", "student_leader", "other"]
-        },
-        "organizer": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "eventDate": { "type": "string", "maxLength": 60 },
-        "deadline": { "type": "string", "maxLength": 60 },
-        "eligibility": { "type": "string", "maxLength": 200 },
-        "format": { "type": "string", "enum": ["online", "in_person", "hybrid"] },
-        "location": { "type": "string", "maxLength": 120 },
-        "registrationDetails": { "type": "string", "maxLength": 400 },
-        "registrationUrl": { "type": "string", "maxLength": 300, "pattern": "^https?://.+" },
-        "summary": { "type": "string", "minLength": 5, "maxLength": 1200 },
-        "summaryBn": { "type": "string", "maxLength": 1200 },
-        "status": { "type": "string", "enum": ["Approved", "In Progress", "Fulfilled", "Cancelled"] },
-        "published": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
-      },
-      "required": ["id", "title", "opportunityType", "category", "organizer", "format", "summary", "status", "published", "createdAt", "updatedAt"]
-    },
-    "StudentExtracurricularRecord": {
-      "title": "StudentExtracurricularRecord",
-      "description": "Student-submitted extracurricular activity/achievement, private by default and publicly visible only with explicit student consent and moderator approval.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
-        "opportunityType": { "type": "string", "enum": ["competition", "club", "event_workshop", "leadership"] },
-        "category": {
-          "type": "string",
-          "enum": ["science_fair", "olympiad", "debate", "quiz", "cultural", "sports", "programming", "robotics", "social_org", "seminar_workshop", "training_camp", "conference", "student_leader", "other"]
-        },
-        "organizer": { "type": "string", "maxLength": 120 },
-        "activityDate": { "type": "string", "maxLength": 40 },
-        "format": { "type": "string", "enum": ["online", "in_person", "hybrid"] },
-        "location": { "type": "string", "maxLength": 120 },
-        "roleOrPosition": { "type": "string", "maxLength": 120 },
-        "awardOrAchievement": { "type": "string", "maxLength": 160 },
-        "description": { "type": "string", "minLength": 5, "maxLength": 1500 },
-        "evidenceUrl": { "type": "string", "maxLength": 300, "pattern": "^https?://.+" },
-        "evidenceFileName": { "type": "string", "maxLength": 120 },
-        "evidenceMimeType": { "type": "string", "maxLength": 60 },
-        "shareConsent": { "type": "boolean" },
-        "shareStatus": { "type": "string", "enum": ["private", "pending_review", "approved", "rejected"] },
-        "publicDisplayName": { "type": "string", "maxLength": 80 },
-        "submittedByUid": { "type": "string", "maxLength": 128 },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
-      },
-      "required": ["id", "title", "opportunityType", "category", "format", "description", "shareConsent", "shareStatus", "createdAt", "updatedAt"]
+    "StudentActivityRecord": {
+      "id": "string",
+      "title": "string",
+      "opportunityType": "string",
+      "category": "string",
+      "organizer": "string?",
+      "format": "string",
+      "description": "string",
+      "shareConsent": "boolean",
+      "shareStatus": "string",
+      "submittedByUid": "string?",
+      "createdAt": "string",
+      "updatedAt": "string"
     }
   },
   "firestore": {
-    "/community_submissions/{submissionId}": {
-      "schema": { "$ref": "#/entities/CommunitySubmission" },
-      "description": "Private student/community requests, donations, and volunteer signups."
+    "study_tasks/{taskId}": {
+      "schema": "AdminStudyTask",
+      "description": "Admin managed class-wise study tasks."
     },
-    "/community_submissions/{submissionId}/private/contact": {
-      "schema": { "$ref": "#/entities/CommunitySubmissionContact" },
-      "description": "Isolated PII contact details readable only by admins and the authenticated submitter."
+    "community_submissions/{submissionId}": {
+      "schema": "CommunitySubmission",
+      "description": "Student community submissions and requests."
     },
-    "/community_public_listings/{listingId}": {
-      "schema": { "$ref": "#/entities/CommunityPublicListing" },
-      "description": "Anonymized public board of admin-approved book offers and requests (no PII)."
+    "community_student_activities/{recordId}": {
+      "schema": "StudentActivityRecord",
+      "description": "Student extracurricular and achievement records."
     },
-    "/community_opportunities/{opportunityId}": {
-      "schema": { "$ref": "#/entities/CommunityOpportunity" },
-      "description": "Curated educational opportunities published by StudyOS admins."
-    },
-    "/community_volunteer_activities/{activityId}": {
-      "schema": { "$ref": "#/entities/CommunityVolunteerActivity" },
-      "description": "Volunteer initiatives published by StudyOS admins."
-    },
-    "/community_historical_records/{recordId}": {
-      "schema": { "$ref": "#/entities/CommunityHistoricalRecord" },
-      "description": "Historical contribution records marked unverified until admin review."
-    },
-    "/community_admins/{adminUid}": {
-      "schema": { "$ref": "#/entities/CommunityAdmin" },
-      "description": "Admin access allowlist managed via Firebase Console / Admin SDK."
-    },
-    "/community_extracurricular_opportunities/{itemId}": {
-      "schema": { "$ref": "#/entities/CommunityExtracurricularOpportunity" },
-      "description": "Curated competitions, clubs, events/workshops, and leadership opportunities published by StudyOS admins."
-    },
-    "/community_student_activities/{recordId}": {
-      "schema": { "$ref": "#/entities/StudentExtracurricularRecord" },
-      "description": "Student extracurricular records; private to owner/admin by default, publicly visible only with explicit shareConsent and admin approval."
+    "test/connection": {
+      "description": "Connectivity test document."
     }
   }
 }

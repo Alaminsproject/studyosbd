@@ -5,6 +5,8 @@ import {
   QUICK_TIPS_TRANSLATIONS,
   QuickTipsTranslation,
 } from './communityAndTipsTranslations';
+import { PLANNER_TRANSLATIONS, PlannerTranslation } from './plannerTranslations';
+import { CHARACTER_TRANSLATIONS, CharacterTranslation } from './characterTranslations';
 
 export interface GuideSectionTranslation {
   id: string;
@@ -209,6 +211,12 @@ export interface TranslationSchema {
     weakSubjectsCount: string;
     recentBadgesTitle: string;
     noBadgesYet: string;
+    journeyTitle: string;
+    journeyTasksToday: string;
+    journeyStreakActive: string;
+    journeyFreshStart: string;
+    journeyFreezeProtected: string;
+    journeyMilestones: string;
   };
   pomodoro: {
     focusTitle: string;
@@ -276,6 +284,7 @@ export interface TranslationSchema {
   };
   study: {
     headers: {
+      planner: string;
       syllabus: string;
       routine: string;
       activities: string;
@@ -283,6 +292,7 @@ export interface TranslationSchema {
     };
     addItemAria: string;
     tabs: {
+      planner: string;
       syllabus: string;
       routine: string;
       activities: string;
@@ -363,6 +373,7 @@ export interface TranslationSchema {
       routineTitleError: string;
       routineAdded: string;
       routineProgressLabel: string;
+      routineCompletedToast: string;
     };
     activities: {
       advisoryTitle: string;
@@ -548,6 +559,8 @@ export interface TranslationSchema {
     selfReportedNote: string;
     rankProgression: string;
     reqLevel: string;
+    journeyMotto: string;
+    streakSupportNote: string;
     profileTitle: string;
     profileSub: string;
     displayNameLabel: string;
@@ -649,7 +662,9 @@ export interface TranslationSchema {
     role: string;
     tagline: string;
     facebookBtn: string;
+    whatsappBtn: string;
     youtubeBtn: string;
+    copiedIdBadge: string;
     bioTitle: string;
     bioBody: string;
     storyTitle: string;
@@ -673,25 +688,28 @@ export interface TranslationSchema {
     techValue: string;
     publicContactLabel: string;
     facebookLink: string;
+    whatsappLink: string;
     youtubeLink: string;
     statsRedirectNotice: string;
     statsTabName: string;
   };
   quickTips: QuickTipsTranslation;
   community: CommunityTranslation;
+  planner: PlannerTranslation;
+  character: CharacterTranslation;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationSchema> = {
   en: {
     app: {
       loading: 'Loading StudyOS...',
-      xpToastStreakFreeze: '+{amount} XP: {reason} • Streak Freeze preserved your streak!',
-      xpToastStreakUpdated: '+{amount} XP: {reason} • Daily Streak updated!',
+      xpToastStreakFreeze: '+{amount} XP: {reason} • No worries—Streak Freeze protected your journey!',
+      xpToastStreakUpdated: '+{amount} XP: {reason} • Consistent Learning Warrior streak updated!',
       xpToastSimple: '+{amount} XP: {reason}',
-      focusCompleteToast: '+{xp} XP: Focus session complete! Time for a break.',
-      breakCompleteToast: 'Break complete! Ready for your next focus session.',
-      longBreakCompleteToast: 'Long break finished! Well rested and ready to focus.',
-      achievementUnlockedToast: '🏆 Unlocked: {name} (+{xp} XP)',
+      focusCompleteToast: '+{xp} XP: Focus complete, Learning Warrior! Time for a refreshing break.',
+      breakCompleteToast: 'Break complete! Refreshed and ready to continue your Learning Warrior journey.',
+      longBreakCompleteToast: 'Long break finished! Well rested and ready to continue your goals.',
+      achievementUnlockedToast: '🏆 Milestone Unlocked: {name} (+{xp} XP)',
     },
     pwa: {
       offlineBanner: 'Offline mode active — all your study tools, quiz bank & progress still work.',
@@ -770,11 +788,11 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       secsShort: 's',
     },
     levelUp: {
-      title: 'LEVEL UP!',
+      title: 'LEVEL UP, LEARNING WARRIOR!',
       lvlPrefix: 'LVL',
-      rankUnlocked: 'Rank Unlocked',
+      rankUnlocked: 'Journey Milestone Unlocked',
       tapToContinue: 'Tap to continue',
-      advancing: 'Advancing...',
+      advancing: 'Become a Learning Warrior.',
     },
     countdown: {
       removeAria: 'Remove exam',
@@ -789,18 +807,18 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       stayConsistent: 'Stay consistent ⚡',
     },
     quests: {
-      activeQuests: 'Active Quests',
-      subtitle: 'Daily study targets & XP rewards',
-      newTarget: 'New Target',
-      placeholder: 'Target objective name...',
-      empty: 'No pending quests. Add a study target!',
+      activeQuests: 'Learning Goals (Quests)',
+      subtitle: 'Daily study targets & XP milestones',
+      newTarget: 'New Goal',
+      placeholder: 'Write a learning goal...',
+      empty: 'No pending goals right now. Add a small target for today!',
       completedToday: 'Completed Today',
       doneBadge: 'DONE',
-      enterTaskError: 'Enter a study task first',
-      questAdded: 'Study quest added',
-      questReasonPrefix: 'Quest',
-      dailyClearedReason: 'Daily Quests Cleared! 🏆',
-      deleteAriaPrefix: 'Delete quest',
+      enterTaskError: 'Enter a study goal first',
+      questAdded: 'Learning goal added to your journey!',
+      questReasonPrefix: 'Goal',
+      dailyClearedReason: 'All daily goals conquered, Learning Warrior! 🏆',
+      deleteAriaPrefix: 'Delete goal',
       difficulty: {
         easy: 'easy',
         medium: 'medium',
@@ -808,8 +826,8 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       },
     },
     dashboard: {
-      defaultName: 'Learner',
-      activeBadge: 'StudyOS Active',
+      defaultName: 'Learning Warrior',
+      activeBadge: 'Become a Learning Warrior.',
       welcomeBack: 'Welcome Back,',
       lvlShort: 'LVL',
       toNextLevel: 'TO NEXT LEVEL',
@@ -896,15 +914,21 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       quickQuizReady: 'Daily Quiz ready · English, Bangladesh, Volunteering & GK',
       quickAnalyticsTitle: 'Study Analytics',
       quickAnalyticsSub: 'Weekly hours, achievements & revisions',
-      visionTagline: 'From Distracted to Disciplined · নিজেকে গড়ার প্রতিদিনের সঙ্গী।',
+      visionTagline: 'Become a Learning Warrior. Conquer study challenges and move toward your own goals.',
       todayOverviewTitle: 'Today Overview',
       todayFocusLabel: 'studied today (goal: {goal}h)',
       focusShortcut: 'Start Focus',
       dailyQuizShortcut: 'Daily Quiz',
       revisionDueCount: '{count} revisions due',
       weakSubjectsCount: '{count} weak subjects',
-      recentBadgesTitle: 'Recent Achievements',
-      noBadgesYet: 'Complete quests, focus blocks, or quizzes to earn your first badge.',
+      recentBadgesTitle: 'Recent Milestone Badges',
+      noBadgesYet: 'Complete a goal, focus session, or quiz to earn your first milestone badge.',
+      journeyTitle: 'Learning Warrior Journey',
+      journeyTasksToday: '{done} goals done today',
+      journeyStreakActive: '{streak}-day streak! Every study step conquers another challenge.',
+      journeyFreshStart: 'Missed a day or starting fresh? Every day is a new step forward—set one small goal today.',
+      journeyFreezeProtected: '{count} Streak Freeze ready',
+      journeyMilestones: '{unlocked}/{total} Milestones',
     },
     pomodoro: {
       focusTitle: 'Focus OS',
@@ -947,7 +971,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       breakDurationError: 'Short break must be between 1 and 60 minutes',
       longBreakDurationError: 'Long break must be between 5 and 90 minutes',
       settingsSaved: 'Timer settings saved',
-      savedSessionToast: 'Saved {duration} study session',
+      savedSessionToast: 'Great work, Learning Warrior! Saved {duration} study session.',
       swPersistenceReason: 'Stopwatch persistence',
       swMinutesReason: 'Stopwatch ({minutes}m)',
       swLoggedReason: 'Stopwatch session logged',
@@ -972,6 +996,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
     },
     study: {
       headers: {
+        planner: 'Study Planner',
         syllabus: 'Study Syllabus',
         routine: 'Daily Routine',
         activities: 'Extracurricular',
@@ -979,6 +1004,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       },
       addItemAria: 'Add new item',
       tabs: {
+        planner: 'Planner',
         syllabus: 'Syllabus',
         routine: 'Routine',
         activities: 'Activities',
@@ -1014,8 +1040,8 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
         subjectAddedReason: 'Subject added',
         subjectAddedToast: 'New subject added!',
         subjectRemovedToast: 'Subject removed',
-        chapterReasonPrefix: 'Chapter',
-        subjectMasteredSuffix: '100% Completed!',
+        chapterReasonPrefix: 'Chapter mastered',
+        subjectMasteredSuffix: '100% Mastered! Great progress!',
         subjectTimeLabel: '{mins}m logged',
         reviewedCountBadge: 'Reviewed {count}x',
         testChapterBtn: 'Test Chapter',
@@ -1059,6 +1085,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
         routineTitleError: 'Enter a routine activity title',
         routineAdded: 'Routine slot added',
         routineProgressLabel: '{done}/{total} done today',
+        routineCompletedToast: 'Well done, Learning Warrior! Completed "{title}"—steady progress!',
       },
       activities: {
         advisoryTitle: 'Weekly Activity Goal (Advisory)',
@@ -1302,8 +1329,10 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       },
       unlockedOn: 'Earned {date}',
       selfReportedNote: 'Self-reported locally — not independently verified',
-      rankProgression: 'Rank Progression',
+      rankProgression: 'Journey Rank Progression',
       reqLevel: 'REQ LVL {level}',
+      journeyMotto: 'Become a Learning Warrior.',
+      streakSupportNote: 'Missing a day never erases what you learned. Streak Freezes protect 1-day breaks automatically.',
       profileTitle: 'Student Profile (Optional)',
       profileSub: 'Works fully in Guest Mode — stays private on this device',
       displayNameLabel: 'Display Name',
@@ -1379,14 +1408,14 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       languageCardSub: 'Switch between Bengali & English anytime',
       dayNames: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
       ranks: {
-        1: 'Initiate 01',
-        5: 'Code Breaker',
-        10: 'Quantum Quester',
-        20: 'Nebula Scholar',
-        35: 'Core Architect',
-        50: 'Apex Predator',
-        75: 'Zenith Master',
-        100: 'Transcendant',
+        1: 'Learning Warrior',
+        5: 'Steady Explorer',
+        10: 'Goal Seeker',
+        20: 'Focused Scholar',
+        35: 'Habit Architect',
+        50: 'Master Learning Warrior',
+        75: 'Wisdom Mentor',
+        100: 'Legendary Learning Warrior',
       },
       achievements: {
         first_quest: { name: 'Focused Learner', description: 'Complete your first study quest' },
@@ -1592,7 +1621,9 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       tagline:
         'Student developer from Bangladesh focused on building calm, accessible, and distraction-free study tools that work reliably even offline.',
       facebookBtn: 'Facebook',
+      whatsappBtn: 'WhatsApp',
       youtubeBtn: 'YouTube',
+      copiedIdBadge: 'Copied',
       bioTitle: 'Developer Biography',
       bioBody:
         'Abdullah started building StudyOS to solve a daily student challenge: keeping focus sessions, syllabus chapters, exam dates, and balanced routines together in one lightweight tool without noisy feeds, forced sign-ups, or heavy internet usage.',
@@ -1621,23 +1652,26 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       techValue: 'React, TypeScript & Vite',
       publicContactLabel: 'Public Contact',
       facebookLink: 'Facebook',
+      whatsappLink: 'WhatsApp',
       youtubeLink: 'YouTube',
       statsRedirectNotice: 'Looking for your Student Profile, Study Stats, Local Support Drafts, or Leaderboard preferences? Open the',
       statsTabName: 'Stats',
     },
     quickTips: QUICK_TIPS_TRANSLATIONS.en,
     community: COMMUNITY_TRANSLATIONS.en,
+    planner: PLANNER_TRANSLATIONS.en,
+    character: CHARACTER_TRANSLATIONS.en,
   },
   bn: {
     app: {
       loading: 'StudyOS চালু হচ্ছে...',
-      xpToastStreakFreeze: '+{amount} XP: {reason} • স্ট্রিক ফ্রিজ আপনার স্ট্রিক রক্ষা করেছে!',
-      xpToastStreakUpdated: '+{amount} XP: {reason} • দৈনিক স্ট্রিক আপডেট হয়েছে!',
+      xpToastStreakFreeze: '+{amount} XP: {reason} • চিন্তা নেই! স্ট্রিক সুরক্ষা তোমার ধারাবাহিকতা ধরে রেখেছে।',
+      xpToastStreakUpdated: '+{amount} XP: {reason} • দারুণ! তোমার শেখার যাত্রার ধারাবাহিকতা আরও এক দিন বাড়ল!',
       xpToastSimple: '+{amount} XP: {reason}',
-      focusCompleteToast: '+{xp} XP: ফোকাস সেশন শেষ! এখন একটু বিরতি নিন।',
-      breakCompleteToast: 'বিরতি শেষ! পরের ফোকাস সেশনের জন্য প্রস্তুত হোন।',
-      longBreakCompleteToast: 'দীর্ঘ বিরতি শেষ! সতেজ মনে আবার পড়া শুরু করুন।',
-      achievementUnlockedToast: '🏆 অর্জন আনলক: {name} (+{xp} XP)',
+      focusCompleteToast: '+{xp} XP: দারুণ মনোযোগ! পড়াশোনার আরেকটি চ্যালেঞ্জ জয় করেছ—এখন একটু বিরতি নাও।',
+      breakCompleteToast: 'বিরতি শেষ! সতেজ মনে আবার শেখার যাত্রা শুরু করো।',
+      longBreakCompleteToast: 'দীর্ঘ বিরতি শেষ! সতেজ মনে নিজের লক্ষ্য অর্জনে এগিয়ে চলো।',
+      achievementUnlockedToast: '🏆 মাইলফলক অর্জিত: {name} (+{xp} XP)',
     },
     pwa: {
       offlineBanner: 'অফলাইন মোড চালু — আপনার পড়াশোনার টুল, কুইজ ও ডেটা সচল রয়েছে।',
@@ -1716,11 +1750,11 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       secsShort: 'সে.',
     },
     levelUp: {
-      title: 'লেভেল আপ!',
+      title: 'অভিনন্দন! নতুন লেভেল জয়!',
       lvlPrefix: 'লেভেল',
-      rankUnlocked: 'নতুন র‍্যাংক আনলক হয়েছে',
+      rankUnlocked: 'নতুন মাইলফলক অর্জিত',
       tapToContinue: 'চালিয়ে যেতে ট্যাপ করুন',
-      advancing: 'এগিয়ে যাচ্ছেন...',
+      advancing: 'পড়াশোনার চ্যালেঞ্জ জয় করো, নিজের লক্ষ্য অর্জনে এগিয়ে চলো।',
     },
     countdown: {
       removeAria: 'পরীক্ষা মুছুন',
@@ -1735,17 +1769,17 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       stayConsistent: 'ধারাবাহিক থাকুন ⚡',
     },
     quests: {
-      activeQuests: 'আজকের লক্ষ্য (Quests)',
-      subtitle: 'দৈনিক পড়ার কাজ ও XP পুরস্কার',
+      activeQuests: 'আজকের শেখার লক্ষ্য',
+      subtitle: 'দৈনিক লক্ষ্য, অগ্রগতি ও XP অর্জন',
       newTarget: 'নতুন লক্ষ্য',
-      placeholder: 'পড়ার লক্ষ্য লিখুন...',
-      empty: 'কোনো বাকি কাজ নেই। একটি নতুন লক্ষ্য যোগ করুন!',
+      placeholder: 'আজকের একটি পড়ার লক্ষ্য লিখুন...',
+      empty: 'এখনো কোনো লক্ষ্য বাকি নেই। আজকের ছোট একটি লক্ষ্য যোগ করো!',
       completedToday: 'আজ সম্পন্ন হয়েছে',
       doneBadge: 'সম্পন্ন',
-      enterTaskError: 'আগে একটি পড়ার কাজ লিখুন',
-      questAdded: 'পড়ার লক্ষ্য যোগ হয়েছে',
+      enterTaskError: 'আগে একটি পড়ার লক্ষ্য লিখুন',
+      questAdded: 'শেখার যাত্রায় নতুন লক্ষ্য যোগ হয়েছে!',
       questReasonPrefix: 'লক্ষ্য',
-      dailyClearedReason: 'আজকের সব লক্ষ্য সম্পন্ন! 🏆',
+      dailyClearedReason: 'আজকের সব লক্ষ্য জয় করেছ! অসাধারণ অগ্রগতি 🏆',
       deleteAriaPrefix: 'লক্ষ্য মুছুন',
       difficulty: {
         easy: 'সহজ',
@@ -1754,8 +1788,8 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       },
     },
     dashboard: {
-      defaultName: 'শিক্ষার্থী',
-      activeBadge: 'StudyOS সক্রিয়',
+      defaultName: 'শেখার যোদ্ধা',
+      activeBadge: 'শেখার যাত্রা • লক্ষ্য ও অগ্রগতি',
       welcomeBack: 'স্বাগতম,',
       lvlShort: 'লেভেল',
       toNextLevel: 'পরবর্তী লেভেলে',
@@ -1842,15 +1876,21 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       quickQuizReady: 'আজকের কুইজ প্রস্তুত · ইংরেজি, বাংলাদেশ, স্বেচ্ছাসেবা ও সাধারণ জ্ঞান',
       quickAnalyticsTitle: 'পড়াশোনার পরিসংখ্যান',
       quickAnalyticsSub: 'সাপ্তাহিক ঘণ্টা, অর্জন ও রিভিশন',
-      visionTagline: 'From Distracted to Disciplined · নিজেকে গড়ার প্রতিদিনের সঙ্গী।',
-      todayOverviewTitle: 'আজকের সারাংশ',
+      visionTagline: 'পড়াশোনার চ্যালেঞ্জ জয় করো, নিজের লক্ষ্য অর্জনে এগিয়ে চলো।',
+      todayOverviewTitle: 'আজকের অগ্রগতি',
       todayFocusLabel: 'আজ পড়া হয়েছে (লক্ষ্য: {goal} ঘণ্টা)',
       focusShortcut: 'ফোকাস শুরু',
       dailyQuizShortcut: 'দৈনিক কুইজ',
       revisionDueCount: '{count}টি রিভিশন বাকি',
       weakSubjectsCount: '{count}টি দুর্বল বিষয়',
-      recentBadgesTitle: 'সাম্প্রতিক অর্জনসমূহ',
-      noBadgesYet: 'লক্ষ্য পূরণ, ফোকাস সেশন বা কুইজের মাধ্যমে আপনার প্রথম ব্যাজ অর্জন করুন।',
+      recentBadgesTitle: 'সাম্প্রতিক মাইলফলক ব্যাজ',
+      noBadgesYet: 'একটি লক্ষ্য পূরণ, ফোকাস সেশন বা কুইজের মাধ্যমে তোমার প্রথম মাইলফলক ব্যাজ অর্জন করো।',
+      journeyTitle: 'আমার শেখার যাত্রা',
+      journeyTasksToday: 'আজ {done}টি লক্ষ্য সম্পন্ন',
+      journeyStreakActive: 'টানা {streak} দিনের ধারাবাহিকতা! প্রতিটি ছোট পদক্ষেপেই চ্যালেঞ্জ জয়।',
+      journeyFreshStart: 'কোনো দিন বিরতি পড়েছে? চিন্তা নেই—আজ থেকেই নতুন উদ্যমে একটি ছোট লক্ষ্য নিয়ে এগিয়ে চলো।',
+      journeyFreezeProtected: '{count}টি স্ট্রিক সুরক্ষা আছে',
+      journeyMilestones: '{unlocked}/{total}টি মাইলফলক',
     },
     pomodoro: {
       focusTitle: 'ফোকাস টাইমার',
@@ -1893,7 +1933,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       breakDurationError: 'সংক্ষিপ্ত বিরতি ১ থেকে ৬০ মিনিটের মধ্যে হতে হবে',
       longBreakDurationError: 'দীর্ঘ বিরতি ৫ থেকে ৯০ মিনিটের মধ্যে হতে হবে',
       settingsSaved: 'টাইমার সেটিংস সংরক্ষিত হয়েছে',
-      savedSessionToast: '{duration} সময়ের পড়া সংরক্ষিত হয়েছে',
+      savedSessionToast: 'চমৎকার অগ্রগতি! {duration} সময়ের পড়া শেখার যাত্রায় যুক্ত হয়েছে।',
       swPersistenceReason: 'স্টপওয়াচ ফোকাস',
       swMinutesReason: 'স্টপওয়াচ ({minutes} মি.)',
       swLoggedReason: 'স্টপওয়াচ সেশন সংরক্ষিত',
@@ -1918,6 +1958,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
     },
     study: {
       headers: {
+        planner: 'পড়ার প্ল্যানার',
         syllabus: 'পড়ার সিলেবাস',
         routine: 'দৈনিক রুটিন',
         activities: 'সহশিক্ষা কার্যক্রম',
@@ -1925,6 +1966,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       },
       addItemAria: 'নতুন আইটেম যোগ করুন',
       tabs: {
+        planner: 'প্ল্যানার',
         syllabus: 'সিলেবাস',
         routine: 'রুটিন',
         activities: 'কার্যক্রম',
@@ -1960,8 +2002,8 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
         subjectAddedReason: 'নতুন বিষয় যোগ হয়েছে',
         subjectAddedToast: 'নতুন বিষয় যোগ করা হয়েছে!',
         subjectRemovedToast: 'বিষয়টি মুছে ফেলা হয়েছে',
-        chapterReasonPrefix: 'অধ্যায়',
-        subjectMasteredSuffix: '১০০% সম্পন্ন!',
+        chapterReasonPrefix: 'অধ্যায় সম্পন্ন',
+        subjectMasteredSuffix: '১০০% জয় সম্পন্ন! দারুণ অগ্রগতি!',
         subjectTimeLabel: '{mins} মি. পড়া হয়েছে',
         reviewedCountBadge: 'রিভিশন {count} বার',
         testChapterBtn: 'অধ্যায় পরীক্ষা',
@@ -2005,6 +2047,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
         routineTitleError: 'রুটিনের কাজের নাম লিখুন',
         routineAdded: 'রুটিন স্লট যোগ হয়েছে',
         routineProgressLabel: 'আজ {total}টির মধ্যে {done}টি সম্পন্ন',
+        routineCompletedToast: 'দারুণ! রুটিনের "{title}" সম্পন্ন করেছ—শেখার যাত্রায় আরও এক ধাপ অগ্রগতি!',
       },
       activities: {
         advisoryTitle: 'সাপ্তাহিক সহশিক্ষা লক্ষ্য (পরামর্শমূলক)',
@@ -2249,8 +2292,10 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       },
       unlockedOn: 'অর্জিত: {date}',
       selfReportedNote: 'স্ব-নথিভুক্ত রেকর্ড — স্বাধীনভাবে যাচাইকৃত নয়',
-      rankProgression: 'র‍্যাংক ধাপসমূহ',
+      rankProgression: 'শেখার যাত্রার র‍্যাংক ধাপসমূহ',
       reqLevel: 'প্রয়োজনীয় লেভেল {level}',
+      journeyMotto: 'পড়াশোনার চ্যালেঞ্জ জয় করো, নিজের লক্ষ্য অর্জনে এগিয়ে চলো।',
+      streakSupportNote: 'একদিন বিরতি পড়লে শেখা হারিয়ে যায় না। স্ট্রিক ফ্রিজ ১ দিনের বিরতি স্বয়ংক্রিয়ভাবে রক্ষা করে।',
       profileTitle: 'শিক্ষার্থীর প্রোফাইল (ঐচ্ছিক)',
       profileSub: 'গেস্ট মোডেই সব কাজ করে — তথ্য শুধু আপনার ডিভাইসে থাকে',
       displayNameLabel: 'প্রদর্শনের নাম',
@@ -2326,14 +2371,14 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       languageCardSub: 'যেকোনো সময় বাংলা ও ইংরেজি পরিবর্তন করুন',
       dayNames: ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'],
       ranks: {
-        1: 'ইনিশিয়েট ০১',
-        5: 'কোড ব্রেকার',
-        10: 'কোয়ান্টাম কোয়েস্টার',
-        20: 'নেবুলা স্কলার',
-        35: 'কোর আর্কিটেক্ট',
-        50: 'অ্যাপেক্স লার্নার',
-        75: 'জেনিথ মাস্টার',
-        100: 'ট্রান্সসেন্ডেন্ট',
+        1: 'শেখার যাত্রা শুরু',
+        5: 'নিয়মিত অভিযাত্রী',
+        10: 'লক্ষ্য সন্ধানী',
+        20: 'মনোযোগী সাধক',
+        35: 'অভ্যাস নির্মাতা',
+        50: 'চ্যালেঞ্জ জয়ী',
+        75: 'জ্ঞান পথিক',
+        100: 'আদর্শ শেখার যোদ্ধা',
       },
       achievements: {
         first_quest: { name: 'মনোযোগী শিক্ষার্থী', description: 'প্রথম পড়ার লক্ষ্য সম্পন্ন করুন' },
@@ -2539,7 +2584,9 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       tagline:
         'বাংলাদেশের একজন শিক্ষার্থী ডেভেলপার—যিনি সহজ, মনোযোগবান্ধব ও অফলাইন-সক্ষম পড়াশোনার টুল তৈরি করতে কাজ করছেন।',
       facebookBtn: 'ফেসবুক',
+      whatsappBtn: 'হোয়াটসঅ্যাপ',
       youtubeBtn: 'ইউটিউব',
+      copiedIdBadge: 'কপি হয়েছে',
       bioTitle: 'ডেভেলপার পরিচিতি',
       bioBody:
         'শিক্ষার্থীদের দৈনন্দিন একটি বাস্তব সমস্যা সমাধানের জন্য আব্দুল্লাহ StudyOS তৈরি শুরু করেন—যেন অপ্রয়োজনীয় ফিড, বাধ্যতামূলক সাইন-আপ বা বেশি ইন্টারনেট খরচ ছাড়াই ফোকাস টাইমার, সিলেবাস, পরীক্ষার সময় ও রুটিন একসাথে রাখা যায়।',
@@ -2568,12 +2615,15 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       techValue: 'React, TypeScript ও Vite',
       publicContactLabel: 'প্রকাশ্য যোগাযোগ',
       facebookLink: 'ফেসবুক',
+      whatsappLink: 'হোয়াটসঅ্যাপ',
       youtubeLink: 'ইউটিউব',
       statsRedirectNotice: 'আপনার শিক্ষার্থী প্রোফাইল, পড়াশোনার পরিসংখ্যান, স্থানীয় সহায়তা খসড়া বা লিডারবোর্ড সেটিংস খুঁজছেন? অনুগ্রহ করে খুলুন',
       statsTabName: 'স্ট্যাটস ট্যাব',
     },
     quickTips: QUICK_TIPS_TRANSLATIONS.bn,
     community: COMMUNITY_TRANSLATIONS.bn,
+    planner: PLANNER_TRANSLATIONS.bn,
+    character: CHARACTER_TRANSLATIONS.bn,
   },
 };
 

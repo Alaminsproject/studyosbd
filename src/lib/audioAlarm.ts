@@ -5,6 +5,14 @@
 export function playPomodoroAlarm(type: 'study_done' | 'break_done' = 'study_done'): void {
   try {
     if (typeof window === 'undefined') return;
+    if (
+      typeof navigator !== 'undefined' &&
+      'userActivation' in navigator &&
+      navigator.userActivation &&
+      !navigator.userActivation.hasBeenActive
+    ) {
+      return;
+    }
     const AudioContextClass =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

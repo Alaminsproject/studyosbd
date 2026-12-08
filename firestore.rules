@@ -190,6 +190,37 @@ service cloud.firestore {
         && data.shareStatus in ['private', 'pending_review', 'approved', 'rejected'];
     }
 
+    function isValidStudyTask(data, taskId) {
+      return data.keys().hasAll([
+          'id', 'classLevel', 'subject', 'topic', 'title', 'instructions',
+          'recommendedDay', 'estimatedMinutes', 'published', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'classLevel', 'subject', 'topic', 'title', 'instructions',
+          'targetAmount', 'recommendedDay', 'recommendedDate', 'estimatedMinutes',
+          'priority', 'steps', 'published', 'createdAt', 'updatedAt', 'createdByUid'
+        ])
+        && data.id == taskId
+        && data.classLevel in [
+          'Class 6', 'Class 7', 'Class 8', 'SSC (Class 9-10)',
+          'HSC (Class 11-12)', 'Admission / University', 'Other'
+        ]
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 100
+        && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 160
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.instructions is string && data.instructions.size() >= 2 && data.instructions.size() <= 1000
+        && (!('targetAmount' in data) || (data.targetAmount is string && data.targetAmount.size() <= 160))
+        && data.recommendedDay in ['any', 'sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri']
+        && (!('recommendedDate' in data) || (data.recommendedDate is string && data.recommendedDate.size() <= 20 && data.recommendedDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && data.estimatedMinutes is int && data.estimatedMinutes >= 5 && data.estimatedMinutes <= 360
+        && (!('priority' in data) || data.priority in ['high', 'medium', 'low'])
+        && (!('steps' in data) || (data.steps is list && data.steps.size() <= 10 && (data.steps.size() == 0 || (data.steps[0] is string && data.steps[0].size() <= 240))))
+        && data.published is bool
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 40
+        && (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128));
+    }
+
     // Admin allowlist (read-only by authenticated user for self-verification; manage via Firebase Console)
     match /community_admins/{adminUid} {
       allow get: if isSignedIn() && request.auth.uid == adminUid;
@@ -313,6 +344,21 @@ service cloud.firestore {
       allow delete: if isValidId(recordId) && (
         isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
       );
+    }
+
+    // Admin-managed class-wise study tasks (students read published only; authorized admins write)
+    match /study_tasks/{taskId} {
+      allow get: if isValidId(taskId) && (resource.data.published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isValidId(taskId)
+        && isAdmin()
+        && isValidStudyTask(request.resource.data, taskId)
+        && (!('createdByUid' in request.resource.data) || request.resource.data.createdByUid == request.auth.uid);
+      allow update: if isValidId(taskId)
+        && isAdmin()
+        && isValidStudyTask(request.resource.data, taskId)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isValidId(taskId) && isAdmin();
     }
 
     // Connectivity probe document

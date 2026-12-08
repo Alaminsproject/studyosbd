@@ -114,6 +114,31 @@ export interface LocalSupportDraft {
 }
 
 export type PomodoroMode = 'study' | 'break' | 'longBreak';
+export type FocusPreset = 'starter_10' | 'starter_15' | 'custom' | 'deep';
+
+export interface ActiveFocusMission {
+  taskId: string;
+  title: string;
+  subject: string;
+  topic: string;
+  instructions: string;
+  targetAmount?: string;
+  steps?: string[];
+  estimatedMinutes: number;
+  kind?: 'weekly_task' | 'exam_item';
+  examItemId?: string;
+}
+
+export type DistractionReason = 'phone' | 'hard_or_boring' | 'tired' | 'noise' | 'other';
+
+export interface DistractionLogEntry {
+  id: string;
+  timestamp: string;
+  reason: DistractionReason;
+  missionTaskId?: string;
+  missionTitle?: string;
+  note?: string;
+}
 
 export interface ActiveTimerState {
   endTime: string | null;
@@ -121,9 +146,10 @@ export interface ActiveTimerState {
   mode: PomodoroMode;
   sessions: number;
   totalDuration?: number;
-  preset?: 'custom' | 'deep';
+  preset?: FocusPreset;
   subjectId?: string;
   subjectName?: string;
+  mission?: ActiveFocusMission | null;
 }
 
 export interface ActiveStopwatchState {
@@ -241,6 +267,117 @@ export interface QuizProgress {
   wrongQuestionIds?: string[];
 }
 
+export type StudyTaskPriority = 'high' | 'medium' | 'low';
+
+export type RecommendedWeekDay = 'any' | 'sat' | 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri';
+
+export interface AdminStudyTask {
+  id: string;
+  classLevel: string;
+  subject: string;
+  topic: string;
+  title: string;
+  instructions: string;
+  targetAmount?: string;
+  recommendedDay: RecommendedWeekDay;
+  recommendedDate?: string; // YYYY-MM-DD
+  estimatedMinutes: number;
+  priority?: StudyTaskPriority;
+  steps?: string[];
+  published: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdByUid?: string;
+}
+
+export interface ScheduledTaskPlacement {
+  taskId: string;
+  date: string; // YYYY-MM-DD
+  preferredTime?: string; // HH:mm
+  order: number;
+}
+
+export interface ExamPlanItem {
+  id: string;
+  sourceTaskId: string;
+  subject: string;
+  topic: string;
+  title: string;
+  instructions: string;
+  targetAmount?: string;
+  steps?: string[];
+  date: string; // YYYY-MM-DD
+  preferredTime?: string;
+  estimatedMinutes: number;
+  kind: 'study' | 'revision';
+  partIndex?: number;
+  totalParts?: number;
+  priority?: StudyTaskPriority;
+  completed?: boolean;
+  completedAt?: string;
+  xpAwarded?: boolean;
+}
+
+export interface ExamPrepPlan {
+  id: string;
+  title: string;
+  examDate: string; // YYYY-MM-DD
+  classLevel: string;
+  selectedTaskIds: string[];
+  dailyAvailableMinutes: number;
+  items: ExamPlanItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudentStudyPlannerState {
+  dailyAvailableMinutes: number;
+  placements: Record<string, ScheduledTaskPlacement>;
+  completedTasks: Record<string, { completedAt: string; xpAwarded: boolean }>;
+  xpAwardedTaskIds?: string[];
+  lastPlannerDailyBonusDate?: string;
+  examPlan?: ExamPrepPlan | null;
+}
+
+export type CharacterId = 'ayan' | 'nabila' | 'rafi' | 'tasnima';
+export type CharacterPose = 'calm' | 'studying' | 'determined' | 'celebrating';
+export type CharacterOutfitId =
+  | 'starter_hoodie'
+  | 'scholar_blazer'
+  | 'science_coat'
+  | 'warrior_cape'
+  | 'starlight_robe';
+export type CharacterAccessoryId =
+  | 'none'
+  | 'study_glasses'
+  | 'notebook_satchel'
+  | 'compass_pin'
+  | 'lantern_charm'
+  | 'laurel_crest';
+export type CharacterBackgroundId =
+  | 'study_desk'
+  | 'green_campus'
+  | 'rooftop_breeze'
+  | 'library_hall'
+  | 'sunrise_peak';
+
+export interface CharacterState {
+  selectedCharacterId: CharacterId;
+  customName: string;
+  outfit: CharacterOutfitId;
+  accessory: CharacterAccessoryId;
+  background: CharacterBackgroundId;
+  pose: CharacterPose;
+  onboarded: boolean;
+  seenUnlockIds: string[];
+  lastDailyReviewXpDate?: string;
+  dailyReviewXpCount?: number;
+  lastDailySetupXpDate?: string;
+  dailySetupXpCount?: number;
+  lastDailyFocusXpDate?: string;
+  dailyFocusXpEarned?: number;
+}
+
 export interface UserState {
   xp: number;
   streak: number;
@@ -258,7 +395,10 @@ export interface UserState {
   dailyRoutine?: RoutineSlot[];
   reflections?: DailyReflection[];
   supportDrafts?: LocalSupportDraft[];
+  studyPlanner?: StudentStudyPlannerState;
   quizProgress?: QuizProgress;
+  character?: CharacterState;
+  distractionLogs?: DistractionLogEntry[];
   streakFreezeCount: number;
   achievements: string[];
   achievementDates?: Record<string, string>;
