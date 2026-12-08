@@ -322,6 +322,28 @@ async function writeSubmissionToFirestore(
   }
 }
 
+function extractSubmissionError(err: unknown): { errorCode?: string; errorMessage?: string } {
+  if (err instanceof Error) {
+    try {
+      const parsed = JSON.parse(err.message) as { code?: unknown; error?: unknown };
+      if (parsed && typeof parsed === 'object' && ('error' in parsed || 'code' in parsed)) {
+        return {
+          errorCode: typeof parsed.code === 'string' ? parsed.code : undefined,
+          errorMessage: typeof parsed.error === 'string' ? parsed.error : err.message,
+        };
+      }
+    } catch {
+      // Not a JSON-wrapped FirestoreErrorInfo
+    }
+    const rawCode = (err as { code?: unknown }).code;
+    return {
+      errorCode: typeof rawCode === 'string' ? rawCode : undefined,
+      errorMessage: err.message,
+    };
+  }
+  return { errorMessage: String(err) };
+}
+
 export async function createCommunitySubmission(
   payload: NewSubmissionPayload,
   currentUid?: string | null,
@@ -332,6 +354,8 @@ export async function createCommunitySubmission(
   waitSeconds?: number;
   submission?: CommunitySubmission;
   syncState: 'synced' | 'queued_offline' | 'failed_retry' | 'local_only';
+  errorCode?: string;
+  errorMessage?: string;
 }> {
   const store = loadLocalCommunityStore();
   const nowMs = Date.now();
@@ -379,6 +403,8 @@ export async function createCommunitySubmission(
   };
 
   let syncState: CommunitySubmission['syncState'] = 'local_only';
+  let errorCode: string | undefined;
+  let errorMessage: string | undefined;
 
   if (!isFirebaseConfigured()) {
     syncState = 'local_only';
@@ -388,8 +414,12 @@ export async function createCommunitySubmission(
     try {
       await writeSubmissionToFirestore(baseSubmission, contact);
       syncState = 'synced';
-    } catch {
+    } catch (err) {
       syncState = 'failed_retry';
+      const details = extractSubmissionError(err);
+      errorCode = details.errorCode;
+      errorMessage = details.errorMessage;
+      console.error('[StudyOS] createCommunitySubmission failed:', details);
     }
   }
 
@@ -409,12 +439,17 @@ export async function createCommunitySubmission(
   };
   saveLocalCommunityStore(nextStore);
 
-  return { ok: true, submission: savedSubmission, syncState };
+  return { ok: true, submission: savedSubmission, syncState, errorCode, errorMessage };
 }
 
 export async function retryQueuedSubmission(
   submissionId: string
-): Promise<{ ok: boolean; syncState: CommunitySubmission['syncState'] }> {
+): Promise<{
+  ok: boolean;
+  syncState: CommunitySubmission['syncState'];
+  errorCode?: string;
+  errorMessage?: string;
+}> {
   if (!isFirebaseConfigured()) {
     return { ok: false, syncState: 'local_only' };
   }
@@ -435,8 +470,10 @@ export async function retryQueuedSubmission(
     );
     saveLocalCommunityStore({ ...store, mySubmissions: updated });
     return { ok: true, syncState: 'synced' };
-  } catch {
-    return { ok: false, syncState: 'failed_retry' };
+  } catch (err) {
+    const details = extractSubmissionError(err);
+    console.error('[StudyOS] retryQueuedSubmission failed:', details);
+    return { ok: false, syncState: 'failed_retry', ...details };
   }
 }
 

@@ -311,8 +311,13 @@ export const CommunityView = ({
 
       if (result.syncState === 'synced') notify(tr.community.form.savedSyncedToast, 'success');
       else if (result.syncState === 'queued_offline') notify(tr.community.form.savedOfflineToast, 'info');
-      else if (result.syncState === 'failed_retry') notify(tr.community.form.savedRetryFailedToast, 'info');
-      else notify(tr.community.form.savedLocalOnlyToast, 'info');
+      else if (result.syncState === 'failed_retry') {
+        const errTag = [result.errorCode, result.errorMessage].filter(Boolean).join(': ');
+        notify(
+          errTag ? `${tr.community.form.savedRetryFailedToast} (${errTag})` : tr.community.form.savedRetryFailedToast,
+          'info'
+        );
+      } else notify(tr.community.form.savedLocalOnlyToast, 'info');
     } finally {
       setSubmitting(false);
     }
@@ -322,7 +327,13 @@ export const CommunityView = ({
     const res = await retryQueuedSubmission(submissionId);
     await refreshAll();
     if (res.ok) notify(tr.community.form.savedSyncedToast, 'success');
-    else notify(tr.community.form.savedRetryFailedToast, 'info');
+    else {
+      const errTag = [res.errorCode, res.errorMessage].filter(Boolean).join(': ');
+      notify(
+        errTag ? `${tr.community.form.savedRetryFailedToast} (${errTag})` : tr.community.form.savedRetryFailedToast,
+        'info'
+      );
+    }
   };
 
   const titlePlaceholder =
